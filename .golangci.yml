@@ -133,7 +133,7 @@ linters:
       - path: _test\.go$
         linters: [forbidigo]
         text: tenant\.Trusted|time\.Now
-      - path: ^internal/platform/(jobs|buildinfo)/
+      - path: ^internal/platform/(jobs|buildinfo|internaltoken)/
         linters: [forbidigo]
         text: tenant\.Trusted|time\.Now
       - path: ^cmd/|^internal/[^/]+/[^/]+\.go$|^internal/platform/

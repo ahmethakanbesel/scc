@@ -67,7 +67,10 @@ attached to a placeholder (see [llm.md](llm.md#turkish-case-suffixes)).
 
 - A **group** has `op` (`and`, `or`, `not`) and `conditions`. `not` holds exactly one item.
 - A **condition** has `field`, `operator` and `value`. `is_null` and `is_not_null` take no value.
-- `within_last` takes `{amount, unit}` with `unit` in `day`, `week`, `month`.
+- `within_last` and `not_within_last` take `{amount, unit}` with `unit` in `day`, `week`, `month`.
+  `not_within_last` includes customers who never did it ("no purchase in the last 30 days" includes
+  customers who never bought).
+- `between` takes `{min, max}`, both inclusive; `in` and `not_in` take a list.
 - Limits (configurable): depth ≤ `RULE_MAX_DEPTH` (3), conditions ≤ `RULE_MAX_CONDITIONS` (20),
   values in `in` ≤ `RULE_MAX_IN_VALUES` (100), `amount` between 1 and 365.
 
@@ -96,32 +99,36 @@ storage detail. It walks the checked rule (`rule.Walk`) and produces SQL text pl
 - Values are always ClickHouse query parameters (`{p0:String}`), sent separately from the SQL text.
 - `now()` is never used; `{as_of:DateTime64}` is a parameter, so a snapshot can be reproduced and tests
   are deterministic.
-- Every query starts with `tenant_id = {tenant:UUID}`, taken from the request context, never from the
-  rule. The rule format has no way to name `tenant_id`, and the golden tests assert the condition is in
-  every compiled query.
+- Rule queries read the **parameterized view** `customer_features_v(tenant = {tenant:UUID})`. The
+  tenant comes from the request context, never from the rule; the view filters every table it reads
+  by it, and a query without the parameter doesn't run. The rule format has no way to name
+  `tenant_id`.
 
 The example rule above becomes:
 
 ```sql
-SELECT
-  count()                AS total,
-  countIf(sms_consent)   AS sms_reach,
-  countIf(email_consent) AS email_reach
-FROM customer_features_v
-WHERE tenant_id = {tenant:UUID}
-  AND city = {p0:String}
-  AND last_cart_add_at >= {as_of:DateTime64(3)} - toIntervalDay({p1:UInt16})
-  AND cart_open = {p2:Bool}
+SELECT count(),
+       countIf(sms_consent AND phone != ''),
+       countIf(email_consent AND email != '')
+FROM customer_features_v(tenant = {tenant:UUID})
+WHERE (city = {p0:String}
+  AND last_cart_add_at >= {as_of:DateTime64(3, 'UTC')} - toIntervalDay({p1:UInt16})
+  AND cart_open = {p2:Bool})
 ```
 
-Freezing a segment uses the same `WHERE` clause:
+Freezing a segment uses the same `WHERE` clause. The bitmap holds every matching customer; consent
+and contact are read again for each page, so the sender can record why a member was skipped
+(`no_consent`, `missing_contact`):
 
 ```sql
 INSERT INTO snapshots (tenant_id, snapshot_id, channel, members)
-SELECT {tenant:UUID}, {snapshot_id:UUID}, 'sms', groupBitmapState(customer_id)
-FROM customer_features_v
-WHERE tenant_id = {tenant:UUID} AND <compiled rule> AND sms_consent
+SELECT {tenant:UUID}, {snapshot:UUID}, 'all', groupBitmapState(customer_id)
+FROM customer_features_v(tenant = {tenant:UUID})
+WHERE <compiled rule>
 ```
+
+A rebuild first deletes the snapshot's earlier rows, so two builds never mix. Pages are read with
+`bitmapSubsetLimit(…, after + 1, limit)`, ordered by customer id.
 
 ### Query limits
 

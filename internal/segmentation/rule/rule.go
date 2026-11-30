@@ -77,6 +77,11 @@ func (r Rule) MarshalJSON() ([]byte, error) { return json.Marshal(encodeGroup(r.
 // Hash identifies the normalized rule; equal rules have equal hashes.
 func (r Rule) Hash() string {
 	b, _ := r.MarshalJSON() // encoding plain maps and slices can't fail
+	return HashJSON(b)
+}
+
+// HashJSON hashes the JSON of a normalized rule, as stored.
+func HashJSON(b []byte) string {
 	sum := sha256.Sum256(b)
 	return hex.EncodeToString(sum[:])
 }

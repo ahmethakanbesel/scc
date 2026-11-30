@@ -1,0 +1,8 @@
+package: segmentationapi
+output: segmentation.gen.go
+generate:
+  models: true
+  std-http-server: true
+  strict-server: true
+  client: true
+  embedded-spec: true
