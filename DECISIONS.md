@@ -541,6 +541,10 @@ future work. Deliveries are processed round robin across tenants (36).
   keys, rate-limiter buckets, the preview cache, Valkey channels, `llm_calls`, the audit log.
 - **Users.** A user can belong to several tenants with a role per tenant (`memberships`); the UI has a
   tenant switcher. RBAC (21) is evaluated per membership.
+- **Global tables.** `tenants`, `users`, `sessions`, `memberships` and `ingest_keys` are read before a
+  tenant is chosen (sign-in, the tenant switcher, checking an ingest key), so they have no row-level
+  security. They hold access metadata only, every query on them names the tenant or user explicitly,
+  and the schema test lists them by name.
 
 **Why.** Insider One is a multi-tenant product, and retrofitting a tenant into every table, key and query
 later costs far more than adding it now. Row-level security turns "every query must remember the filter"

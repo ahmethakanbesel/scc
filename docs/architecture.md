@@ -302,7 +302,10 @@ checked at compile time in the adapter (`var _ snapshot.Store = (*chstore.Store)
 ## Data model (main tables)
 
 Every tenant-owned table starts with `tenant_id` (first column of its primary key, row-level security on).
-`tenants`, `users` and the sender's `delivery_backlog` are global; everything else belongs to a tenant.
+Global tables hold access metadata that is read before a tenant is chosen: `tenants`, `users`,
+`sessions`, `memberships` (the tenant switcher lists them) and `ingest_keys` (a key identifies its
+tenant), plus the sender's `delivery_backlog`. Everything else belongs to a tenant. The schema test
+lists the global tables explicitly; any other table without row-level security fails it.
 
 **api (Postgres)**
 
