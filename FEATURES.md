@@ -29,6 +29,7 @@ provider and shows delivery status live.
 | F14 | Settings (languages, fallback language, quiet hours) | Core | Our scope |
 | F15 | Metrics, health checks, version endpoint | Core | Case |
 | F16 | One-command setup, tests, CI, lint, docs | Core | Case + bonus (CI) |
+| F17 | Tenant-ready multi-tenancy (tenant in the URL, Postgres row-level security) | Core | Our scope |
 
 ## F1. Sign-in, users and RBAC
 
@@ -43,6 +44,8 @@ provider and shows delivery status live.
 - [ ] Every permission check happens in the backend. The UI only hides what the user can't do.
 - [ ] Approvals, sends, pauses, retries, exports and settings changes are written to an audit log.
 - [ ] Admins can create users, assign roles and channel permissions, and deactivate users.
+- [ ] Roles and channel permissions belong to a membership: the same user can have different roles in
+      different tenants (see F17).
 
 ## F2. Brief → campaign plan
 
@@ -230,6 +233,25 @@ provider and shows delivery status live.
       configuration structs.
 - [ ] Commits follow Conventional Commits without a scope.
 
+## F17. Tenant-ready multi-tenancy
+
+- [ ] Every tenant-owned row in Postgres and ClickHouse carries a `tenant_id`; dev and test seed two
+      tenants with their own customers, campaigns and users.
+- [ ] The tenant is part of every UI and API URL: `/t/{tenant}/campaigns/…`. Links can be shared and two
+      tenants can be open in two tabs.
+- [ ] A user can belong to several tenants; the top bar has a tenant switcher listing their memberships.
+      A tenant the user doesn't belong to returns 404.
+- [ ] No request or response body contains `tenant_id`; services pass the tenant in the signed internal
+      token.
+- [ ] Postgres row-level security on every tenant-owned table: the column default fills `tenant_id`,
+      `WITH CHECK` rejects another tenant's id, the app role can't update `tenant_id`, composite foreign
+      keys stop cross-tenant references, and a missing tenant setting fails closed.
+- [ ] ClickHouse queries always carry the tenant condition added by the compiler.
+- [ ] Idempotency keys, rate-limiter buckets, caches, snapshots and live-update channels are scoped per
+      tenant.
+- [ ] A schema test fails when a tenant-owned table lacks row-level security, and leak tests prove that
+      one tenant can't read, list, change or delete another tenant's data through any endpoint or store.
+
 ## Out of scope (known limitations and future work)
 
 | Item | Why not now |
@@ -245,3 +267,6 @@ provider and shows delivery status live.
 | Shared circuit breaker state across sender replicas | Each process keeps its own state; enough for this scale |
 | Our own job queue implementation | River sits behind an interface; our own version is a stretch goal |
 | Prometheus and Grafana in Compose | Metrics are exposed; collecting them is left to the environment |
+| Per-tenant custom customer fields | Needs a per-tenant catalog and ClickHouse `Map`/`JSON` columns; the LLM schema becomes per tenant |
+| Per-tenant provider accounts, breakers and rate limits | One provider account for every tenant in the demo |
+| Fair scheduling between tenants, tenant admin UI, tenant data export and deletion | Time budget; the data model already allows them |

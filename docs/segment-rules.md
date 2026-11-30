@@ -96,6 +96,9 @@ storage detail. It walks the checked rule (`rule.Walk`) and produces SQL text pl
 - Values are always ClickHouse query parameters (`{p0:String}`), sent separately from the SQL text.
 - `now()` is never used; `{as_of:DateTime64}` is a parameter, so a snapshot can be reproduced and tests
   are deterministic.
+- Every query starts with `tenant_id = {tenant:UUID}`, taken from the request context, never from the
+  rule. The rule format has no way to name `tenant_id`, and the golden tests assert the condition is in
+  every compiled query.
 
 The example rule above becomes:
 
@@ -105,7 +108,8 @@ SELECT
   countIf(sms_consent)   AS sms_reach,
   countIf(email_consent) AS email_reach
 FROM customer_features_v
-WHERE city = {p0:String}
+WHERE tenant_id = {tenant:UUID}
+  AND city = {p0:String}
   AND last_cart_add_at >= {as_of:DateTime64(3)} - toIntervalDay({p1:UInt16})
   AND cart_open = {p2:Bool}
 ```
@@ -113,10 +117,10 @@ WHERE city = {p0:String}
 Freezing a segment uses the same `WHERE` clause:
 
 ```sql
-INSERT INTO snapshots (snapshot_id, channel, members)
-SELECT {snapshot_id:UUID}, 'sms', groupBitmapState(customer_id)
+INSERT INTO snapshots (tenant_id, snapshot_id, channel, members)
+SELECT {tenant:UUID}, {snapshot_id:UUID}, 'sms', groupBitmapState(customer_id)
 FROM customer_features_v
-WHERE <compiled rule> AND sms_consent
+WHERE tenant_id = {tenant:UUID} AND <compiled rule> AND sms_consent
 ```
 
 ### Query limits

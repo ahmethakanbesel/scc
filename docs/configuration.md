@@ -51,7 +51,8 @@ In the tables below, **Default** is the `dev` value; the **Stage** column lists 
 
 | Variable | Default | Used by | Description |
 |---|---|---|---|
-| `DATABASE_URL` | `postgres://scc:scc@postgres:5432/<service>?sslmode=disable` | api, sender | prod **required** |
+| `DATABASE_URL` | `postgres://scc_app:scc@postgres:5432/<service>?sslmode=disable` | api, sender | Connects as `scc_app` (not the owner, no `BYPASSRLS`); prod **required** |
+| `MIGRATE_DATABASE_URL` | `postgres://scc_owner:scc@postgres:5432/<service>?sslmode=disable` | api, sender | Used only by the `migrate` command; owns the tables; prod **required** |
 | `DATABASE_MAX_CONNS` | `20` | api, sender | |
 | `DATABASE_MIN_CONNS` | `2` | api, sender | |
 | `VALKEY_URL` | `redis://valkey:6379/0` | api, sender, segmentation | |
@@ -159,6 +160,7 @@ Tests that need a specific fault choose it with a request header instead of rely
 | `SIM_OPTOUT_RATE` | `0.01` | |
 | `SEED_CUSTOMERS` | `5000` | `make benchmark` raises it to 1M |
 | `SEED_EVENTS_PER_CUSTOMER` | `20` | |
+| `SEED_TENANTS` | `2` | Tenants seeded in dev and test (`acme-moda`, `beta-market`), each with its own customers, campaigns and users |
 | `SEED_ADMIN_EMAIL` | `admin@example.com` | Seeded in dev and test only |
 | `SEED_ADMIN_PASSWORD` | `admin` | Seeded in dev and test only |
 | `API_UPSTREAM` | `api:8080` | Caddy |

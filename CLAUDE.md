@@ -49,6 +49,17 @@ project, databases, `scc_` metrics, `scc_session` cookie).
 - Storage uses `FromState` / `State()`. Plain value types may have exported fields.
 - Use cases coordinate (load, call the method, save with version check); they don't hold domain rules.
 
+**Tenancy (DECISIONS.md, 32):**
+- The tenant comes only from the URL (`/t/{tenant}`) via middleware, or from the signed internal token.
+  Never accept `tenant_id` in a request body, and never add it to an OpenAPI schema.
+- Database access goes through `db.InTenant(ctx, tenantID, fn)`; stores take its `pg.Tx`. Inserts omit
+  `tenant_id` (the column default fills it). `tenant.Trusted` only in the job runner and tests.
+- Every new tenant-owned table: `tenant_id` first in the primary key, `ENABLE` + `FORCE ROW LEVEL
+  SECURITY`, the `tenant_isolation` policy, composite foreign keys, no `UPDATE` grant on `tenant_id`.
+  The schema test fails otherwise.
+- ClickHouse queries always include `tenant_id = {tenant:UUID}`; keys and caches are tenant-prefixed.
+- Every new endpoint or store gets a leak test (tenant B can't see or touch tenant A's data).
+
 **Interfaces:** declare them in the package that uses them, keep them small, return concrete types.
 Check implementations at compile time: `var _ snapshot.Store = (*Store)(nil)`.
 

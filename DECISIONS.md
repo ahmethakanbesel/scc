@@ -36,6 +36,7 @@ Index:
 29. [Metrics exposed, not collected](#29-metrics-exposed-not-collected)
 30. [How SMS length is counted](#30-how-sms-length-is-counted)
 31. [Commit conventions](#31-commit-conventions)
+32. [Tenant-ready: shared tables, tenant in the URL, Postgres row-level security](#32-tenant-ready-shared-tables-tenant-in-the-url-postgres-row-level-security)
 
 ---
 
@@ -468,3 +469,67 @@ goes over.
 
 **Decision.** Conventional Commits without a scope (`feat: …`, `fix: …`). No co-author lines and no
 session links. Enforced by commitlint and a lefthook `commit-msg` hook.
+
+## 32. Tenant-ready: shared tables, tenant in the URL, Postgres row-level security
+
+**Decision.** Every tenant (a client brand) shares the same tables, and every tenant-owned row carries a
+`tenant_id`. The design is **tenant-ready**: isolation is complete and tested, and dev and test seed two
+tenants, but per-tenant customer fields, per-tenant provider accounts and fair scheduling between tenants
+are future work.
+
+- **Where the tenant comes from.** Only the URL (`/t/{tenant}/…`, a slug). Middleware resolves the slug,
+  checks that the signed-in user is a member, and puts a `tenant.ID` in the request context; a
+  non-member gets 404. No request or response body has a `tenant_id` field (a CI test walks the OpenAPI
+  specs). Between services the tenant travels in the signed internal token, never in a body or a plain
+  header.
+- **Go.** `tenant.ID` has an unexported field, so it can't be built from an arbitrary UUID. It comes from
+  the HTTP middleware or from `tenant.Trusted` (job runner and tests only, enforced by `forbidigo`).
+  Stores only accept a `pg.Tx` from `db.InTenant(ctx, tenantID, fn)`, which runs
+  `set_config('app.tenant_id', …, true)` at the start of the transaction. The raw pool is not exported,
+  so a query without a tenant does not compile. River job arguments carry the tenant and the job runner
+  wraps every handler in `InTenant`.
+- **Postgres.** On every tenant-owned table:
+  - `tenant_id uuid NOT NULL DEFAULT app.current_tenant()`, first column of the primary key; inserts
+    omit the column;
+  - `ENABLE` and `FORCE ROW LEVEL SECURITY` with a policy `USING` and `WITH CHECK`
+    `tenant_id = app.current_tenant()`;
+  - `app.current_tenant()` raises an error when the setting is missing, so a missing tenant fails
+    closed;
+  - child tables reference parents with `(tenant_id, …)` composite foreign keys;
+  - the app connects as `scc_app` (not the owner, no `BYPASSRLS`), with no `UPDATE` permission on
+    `tenant_id`; migrations run as `scc_owner`.
+- **ClickHouse.** No row-level security: the rule compiler always adds `tenant_id = {tenant:UUID}` from
+  the context (the rule format cannot name `tenant_id`), intake takes the tenant from the token, and
+  `tenant_id` is the first sort key of every table.
+- **Everything keyed is tenant-scoped:** customer ids (`(tenant_id, customer_id)`), snapshots, idempotency
+  keys, rate-limiter buckets, the preview cache, Valkey channels, `llm_calls`, the audit log.
+- **Users.** A user can belong to several tenants with a role per tenant (`memberships`); the UI has a
+  tenant switcher. RBAC (21) is evaluated per membership.
+
+**Why.** Insider One is a multi-tenant product, and retrofitting a tenant into every table, key and query
+later costs far more than adding it now. Row-level security turns "every query must remember the filter"
+into a database guarantee.
+
+| Mistake | What stops it |
+|---|---|
+| Code doesn't set `tenant_id` | The column default fills it in from the transaction |
+| Code sets another tenant's id | `WITH CHECK` rejects the write |
+| Code tries to move a row to another tenant | No `UPDATE` permission on `tenant_id` |
+| A child row points at another tenant's parent | The composite foreign key fails |
+| A query forgets its filter | The `USING` policy only returns the current tenant's rows |
+| The tenant was never set | `app.current_tenant()` raises: fail closed |
+
+**Alternatives.** Schema or database per tenant (stronger isolation; migrations and connections multiply).
+A deployment per tenant (strongest; highest cost). Isolation in application code only, as Dittofeed does
+(see docs/research/dittofeed-comparison.md); one forgotten filter leaks data.
+
+**Consequences.**
+- A schema test fails when a table with `tenant_id` lacks row-level security, `FORCE`, the policy, or
+  `tenant_id` first in its primary key. Leak tests check, for every endpoint and store, that tenant B
+  cannot read, list, change or delete tenant A's data.
+- No query needs to scan every tenant: a scheduled launch is a River job with its start time.
+- Metrics have no `tenant_id` label (unbounded); per-tenant usage comes from the database.
+- Future work: per-tenant custom customer fields (ClickHouse `Map`/`JSON` columns and a per-tenant catalog,
+  which makes the LLM schema per tenant), per-tenant provider credentials (encrypted) with breakers and
+  rate limits per tenant and provider, fair scheduling between tenants, a tenant admin UI, tenant data
+  export and deletion.

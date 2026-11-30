@@ -195,6 +195,34 @@ requested again by the sender; the fixed `as_of` makes the re-run produce the sa
 | LLM failures | SDK network retries; our retries for invalid output; LLM breaker; manual editing |
 | Heavy segment queries | Feature table; read-only user; per-query limits; concurrency limit; cache |
 | Shutdown | Graceful HTTP shutdown; tracked goroutines; River stops after in-flight jobs |
+| Cross-tenant access | Tenant only from the URL or signed token; `InTenant` transactions; Postgres row-level security; compiler-added ClickHouse condition; schema and leak tests |
+
+## Tenancy
+
+The design is tenant-ready (DECISIONS.md, 32): tenants share tables, every tenant-owned row carries a
+`tenant_id`, and dev and test seed two tenants.
+
+```mermaid
+flowchart LR
+    url["/t/{tenant}/…"] --> mw[api middleware<br/>slug → tenant, membership check]
+    mw --> ctx[tenant.ID in context]
+    ctx --> tx["db.InTenant(ctx, id, fn)<br/>set_config('app.tenant_id')"]
+    tx --> rls[(Postgres<br/>row-level security)]
+    ctx --> tok[signed internal token<br/>carries the tenant]
+    tok --> seg[segmentation<br/>compiler adds tenant_id]
+    tok --> snd[sender<br/>InTenant per job]
+    seg --> ch[(ClickHouse<br/>tenant_id first in sort key)]
+```
+
+- **Postgres:** `tenant_id` defaults to `app.current_tenant()` and leads every primary key; `ENABLE` +
+  `FORCE ROW LEVEL SECURITY` with `USING` and `WITH CHECK`; composite foreign keys `(tenant_id, …)`;
+  `scc_app` can't update `tenant_id`; a missing setting raises.
+- **ClickHouse:** the compiler always adds `tenant_id = {tenant:UUID}`; intake takes the tenant from the
+  token; customers are identified by `(tenant_id, customer_id)`.
+- **Valkey and keys:** rate-limiter buckets, preview cache, live-update channels and idempotency keys
+  are prefixed with the tenant.
+- **Jobs:** River job arguments carry the tenant; the job runner wraps handlers in `InTenant`. Launches
+  are River jobs with a start time, so nothing scans across tenants.
 
 ## Names
 
@@ -209,6 +237,8 @@ requested again by the sender; the fixed `as_of` makes the re-run produce the sa
 | Databases | Postgres `api` and `sender` (user `scc`); ClickHouse `scc` (users `scc_writer`, `scc_reader`) |
 | Metrics | `scc_` prefix |
 | Session cookie | `scc_session` |
+| URLs | UI `/t/{tenant}/campaigns/…`, public API `/api/t/{tenant}/…` (`{tenant}` is the tenant slug) |
+| Postgres roles | `scc_owner` (migrations, owns tables), `scc_app` (services; not owner, no `BYPASSRLS`) |
 | Frontend package | `@scc/web` |
 
 ## Code layout
@@ -243,6 +273,8 @@ web/                          # Vue app (Bun)
   `gen`.
 - Only `httpapi` packages import generated servers; only `*client` adapters import generated clients.
 - `api/composer` imports nothing that carries customer data.
+- Stores accept only a `pg.Tx` from `db.InTenant`; the raw pool is not exported. `tenant.Trusted` is
+  allowed only in the job runner and tests (`forbidigo`).
 
 ### Inside a service: `segmentation` as an example
 
@@ -264,11 +296,16 @@ checked at compile time in the adapter (`var _ snapshot.Store = (*chstore.Store)
 
 ## Data model (main tables)
 
+Every tenant-owned table starts with `tenant_id` (first column of its primary key, row-level security on).
+`tenants` and `users` are global; everything else belongs to a tenant.
+
 **api (Postgres)**
 
 | Table | Notes |
 |---|---|
-| `users`, `roles`, `role_permissions`, `user_roles`, `user_channels` | RBAC |
+| `tenants` | Id, slug, name, status. Global |
+| `users` | Email, password hash. Global: one person, one login |
+| `memberships`, `roles`, `role_permissions`, `membership_channels` | RBAC per tenant: a user's role and channel permissions in one tenant |
 | `sessions` | Server-side sessions |
 | `campaigns` | Brief, plan (JSONB), status, `version` |
 | `campaign_content` | One row per channel × language × variant, with check results |
@@ -293,7 +330,7 @@ checked at compile time in the adapter (`var _ snapshot.Store = (*chstore.Store)
 
 | Table | Engine | Notes |
 |---|---|---|
-| `customers` | ReplacingMergeTree | Numeric id, name, contact, city, language, timezone, loyalty tier |
+| `customers` | ReplacingMergeTree | `(tenant_id, customer_id)`, name, contact, city, language, timezone, loyalty tier |
 | `events` | ReplacingMergeTree (by `event_id`) | `cart_add`, `purchase`, … |
 | `customer_features` | AggregatingMergeTree via materialized view | Values that don't go stale with time |
 | `consent` | ReplacingMergeTree (latest per customer × channel) | Eventually consistent |
