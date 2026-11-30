@@ -92,7 +92,10 @@ sequenceDiagram
     loop each page
         D->>S: GET /snapshots/{id}/members?channel&after&limit
         S-->>D: customers with consent, contact, language, timezone, variables
-        D->>D: one transaction: message rows (ON CONFLICT DO NOTHING) + jobs + cursor
+        D->>D: one transaction: message rows (ON CONFLICT DO NOTHING) + tenant has work + cursor
+    end
+    loop feeder, every FEEDER_INTERVAL
+        D->>D: fill the ready queue round robin across tenants (jobs + admitted_at)
     end
     loop each message job
         D->>D: quiet hours? breaker open? consent stale? rate limit
@@ -190,6 +193,7 @@ requested again by the sender; the fixed `as_of` makes the re-run produce the sa
 | Provider outage | Circuit breaker per provider and channel, state shared in Valkey; jobs postponed without using attempts; admins can force it open or closed |
 | Bad credentials | Systemic error class: dispatch paused, alert shown |
 | Rate limit (100/s per channel) | GCRA limiter in Valkey shared by all workers |
+| One tenant's large send | Feeder admits delivery jobs round robin across tenants into a short ready queue; launch, pause, polling and opt-outs have their own River queues (DECISIONS.md, 36) |
 | Lost work between services | The durable caller (sender's River job) retries idempotent calls |
 | Consent changes | No consent row means no consent; applied when members are read; checked again for messages that waited long; opt-outs written to `suppressions` and applied before the next provider call |
 | LLM failures | SDK network retries; our retries for invalid output; LLM breaker; manual editing |
@@ -298,7 +302,7 @@ checked at compile time in the adapter (`var _ snapshot.Store = (*chstore.Store)
 ## Data model (main tables)
 
 Every tenant-owned table starts with `tenant_id` (first column of its primary key, row-level security on).
-`tenants` and `users` are global; everything else belongs to a tenant.
+`tenants`, `users` and the sender's `delivery_backlog` are global; everything else belongs to a tenant.
 
 **api (Postgres)**
 
@@ -322,7 +326,8 @@ Every tenant-owned table starts with `tenant_id` (first column of its primary ke
 | Table | Notes |
 |---|---|
 | `dispatches` | Frozen campaign copy, schedule, status, fan-out cursor, snapshot id, `version` |
-| `messages` | Unique `(tenant_id, dispatch_id, customer_id, channel)`; rendered content, contact, variant, language, status, skip reason, attempts, generation |
+| `messages` | Unique `(tenant_id, dispatch_id, customer_id, channel)`; rendered content, contact, variant, language, status, skip reason, attempts, generation, `admitted_at` |
+| `delivery_backlog` | Global: `(channel, tenant_id, last_served_at)`, tenants with messages waiting for the feeder |
 | `message_attempts` | One row per provider call: code, error class, duration |
 | `provider_events` | Callbacks, unique provider event id |
 | `suppressions` | `(tenant_id, customer_id, channel)`: opt-outs from unsubscribe links and SMS keywords, checked before every provider call |

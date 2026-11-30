@@ -111,8 +111,14 @@ In the tables below, **Default** is the `dev` value; the **Stage** column lists 
 | `TRACKING_BASE_URL` | `https://s.demo` | | Short-link domain; fixed length, counts toward the 160 characters |
 | `RATE_LIMIT_SMS_PER_SECOND` | `100` | | |
 | `RATE_LIMIT_EMAIL_PER_SECOND` | `100` | | |
-| `WORKERS_SMS` | `20` | | River workers |
-| `WORKERS_EMAIL` | `20` | | River workers |
+| `WORKERS_SMS` | `20` | | River workers, `delivery_sms` queue |
+| `WORKERS_EMAIL` | `20` | | River workers, `delivery_email` queue |
+| `WORKERS_CONTROL` | `5` | | Launch, freeze, snapshot polling, fan-out |
+| `WORKERS_CALLBACKS` | `5` | | Stored provider events, unsubscribes |
+| `WORKERS_MAINTENANCE` | `2` | | Stats, clean-up, stuck snapshots |
+| `FEEDER_INTERVAL` | `200ms` | test `10ms` | How often the feeder fills the ready queue |
+| `FEEDER_QUEUE_TARGET` | `200` | test `20` | Ready delivery jobs kept per channel (about 2 s at 100/s) |
+| `FEEDER_QUANTUM` | `20` | test `5` | Messages admitted per tenant per turn |
 | `SEND_MAX_ATTEMPTS` | `8` | test `3` | Attempts per message; 429, quiet-hours and breaker waits don't count |
 | `SEND_BACKOFF_BASE` | `2s` | test `10ms` | |
 | `SEND_BACKOFF_MAX` | `5m` | test `100ms` | |

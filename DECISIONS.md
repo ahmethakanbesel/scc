@@ -40,6 +40,7 @@ Index:
 33. [Internationalized frontend; the API speaks in codes](#33-internationalized-frontend-the-api-speaks-in-codes)
 34. [Incoming endpoints: authenticated, bounded, idempotent](#34-incoming-endpoints-authenticated-bounded-idempotent)
 35. [Claude Sonnet 5.5 for both calls, set per call](#35-claude-sonnet-55-for-both-calls-set-per-call)
+36. [Deliveries are admitted round robin across tenants](#36-deliveries-are-admitted-round-robin-across-tenants)
 
 ---
 
@@ -265,7 +266,8 @@ customer data to the LLM). Suffix filters are future work.
 **Decision.** When a send starts, the sender asks segmentation to freeze the segment (idempotent by
 campaign id, with a fixed `as_of`). It then reads members page by page, ordered by customer id, and in
 one Postgres transaction per page inserts message rows (`ON CONFLICT DO NOTHING` on
-`(campaign, customer, channel)`), enqueues jobs, and saves its cursor.
+`(campaign, customer, channel)`), marks the tenant as having work, and saves its cursor. Delivery jobs
+are created later, round robin across tenants (36).
 
 **Why.** Freezing and fan-out cross two services, so they can't be one transaction. Idempotency makes
 every step safe to repeat: a crash means re-reading the same page, and the unique key turns repeats into
@@ -508,8 +510,8 @@ session links. Enforced by commitlint and a lefthook `commit-msg` hook.
 
 **Decision.** Every tenant (a client brand) shares the same tables, and every tenant-owned row carries a
 `tenant_id`. The design is **tenant-ready**: isolation is complete and tested, and dev and test seed two
-tenants, but per-tenant customer fields, per-tenant provider accounts and fair scheduling between tenants
-are future work.
+tenants, but per-tenant customer fields, per-tenant provider accounts and per-tenant rate limits are
+future work. Deliveries are processed round robin across tenants (36).
 
 - **Where the tenant comes from.** Only the URL (`/t/{tenant}/…`, a slug). Middleware resolves the slug,
   checks that the signed-in user is a member, and puts a `tenant.ID` in the request context; a
@@ -565,8 +567,7 @@ A deployment per tenant (strongest; highest cost). Isolation in application code
 - Metrics have no `tenant_id` label (unbounded); per-tenant usage comes from the database.
 - Future work: per-tenant custom customer fields (ClickHouse `Map`/`JSON` columns and a per-tenant catalog,
   which makes the LLM schema per tenant), per-tenant provider credentials (encrypted) with breakers and
-  rate limits per tenant and provider, fair scheduling between tenants, a tenant admin UI, tenant data
-  export and deletion.
+  rate limits per tenant and provider, a tenant admin UI, tenant data export and deletion.
 
 ## 33. Internationalized frontend; the API speaks in codes
 
@@ -658,4 +659,66 @@ not that it is best. `make eval` decides future changes: a model or effort chang
 the valid-output rate and plan match don't drop. `llm_calls.model` records the model that answered, so
 fallbacks show up. The fallback only covers some refusal categories; other refusals still reach the
 composer, which reports them (docs/llm.md).
+
+## 36. Deliveries are admitted round robin across tenants
+
+**Decision.** Fan-out no longer creates delivery jobs. It writes message rows (not yet admitted) and
+marks the tenant as having work for that channel. A **feeder** per channel creates the jobs: it keeps
+only a short queue of ready delivery jobs (`FEEDER_QUEUE_TARGET`, about 2 seconds of sending) and fills
+it round robin across tenants, `FEEDER_QUANTUM` messages from each tenant per turn, least recently
+served tenant first. River's workers take jobs in the order they were created, so processing follows the
+same rotation.
+
+```
+every FEEDER_INTERVAL, per channel (one sender process holds an advisory lock):
+  free = FEEDER_QUEUE_TARGET − ready delivery jobs in River
+  while free > 0 and some tenant has work:
+    tenant = least recently served tenant with work
+    in InTenant(tenant): take up to FEEDER_QUANTUM queued, unadmitted messages of sending dispatches
+                         (oldest first, FOR UPDATE SKIP LOCKED), insert their jobs, set admitted_at
+    mark the tenant served now; drop it from the list when it has nothing left
+```
+
+- **Queues by job kind.** River runs separate queues with their own worker counts: `control` (launch,
+  freeze and snapshot polling, fan-out pages), `delivery_sms`, `delivery_email`, `callbacks` (stored
+  provider events, unsubscribes) and `maintenance` (stats, clean-up, stuck snapshots). A large delivery
+  backlog can't delay a launch, a pause or an opt-out. Priorities are not used to separate them, because
+  in one queue higher-priority jobs always go first and starve the rest.
+- **The work list.** `delivery_backlog (channel, tenant_id, last_served_at)` is a global table, like
+  `tenants`: it holds only tenant ids and is read by the feeder alone. Fan-out, manual retry and resume
+  add a tenant; the feeder removes it when it finds nothing to admit. Messages themselves stay behind
+  row-level security; the feeder reads them inside `InTenant`.
+- **Retries and waits** stay in River: a retried or snoozed job keeps its place outside the rotation and
+  counts toward the ready queue again when it becomes available.
+- **Pause and cancel are cheap.** The feeder only admits messages of dispatches that are sending. On
+  pause, workers hand the few admitted jobs back (`admitted_at` cleared, job completed); cancel marks the
+  unadmitted messages cancelled in one update.
+- The global limit of 100 messages per second per channel stays. No per-tenant rate limits for now.
+
+**Why.** With jobs created at fan-out, one tenant's campaign of a million recipients puts a million jobs
+in front of everyone else: about three hours at 100 per second. River has no per-tenant ordering (its
+open-source version orders by priority, time and id), and limiting tenants inside the workers doesn't
+help, because workers would keep picking up and snoozing the large tenant's jobs. Keeping the backlog
+outside the queue and filling the queue in turns gives every tenant with work a fair share, uses the
+full capacity when a tenant is alone, and keeps a new tenant's first message within about
+`FEEDER_QUEUE_TARGET / rate` seconds. The River tables also stay small.
+
+**Alternatives.**
+- Per-tenant River queues: isolates concurrency but isn't round robin, and the number of queues grows
+  with tenants.
+- Per-tenant rate limits (a share of the channel limit per tenant): limits a tenant but wastes capacity
+  when it's alone, and still needs admission control to avoid the snooze churn above.
+- Weighted fair queuing by plan tier: the feeder's quantum per tenant is where weights would go later.
+- River Pro's concurrency limits partitioned by tenant: paid.
+- Our own queue with tenant-aware fetching: more code; River stays behind its interface (14).
+
+**Consequences.**
+- `messages` gets `admitted_at`; the sender database gets `delivery_backlog`. The schema test lists it
+  as a global table.
+- Within one tenant, messages go out oldest first (by dispatch, then message id).
+- A fairness test creates a large send for tenant A and a small one for tenant B started later; B's
+  messages must all be admitted within a few feeder rounds, interleaved with A's.
+- Metrics: `scc_feeder_admitted_total{channel}`, `scc_feeder_tenants_waiting{channel}` and
+  `scc_admission_wait_seconds{channel}` (message created → admitted).
+- Future work: per-tenant send shares, previews, LLM calls and API rate limits; tenant weights.
 

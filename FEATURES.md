@@ -153,8 +153,11 @@ provider and shows delivery status live.
 ## F9. Sending
 
 - [ ] When a send starts, the segment is frozen once (a snapshot with a fixed `as_of` time).
-- [ ] The sender reads the frozen members page by page and creates message rows and queue jobs in one
-      transaction per page. A unique key on `(campaign, customer, channel)` makes repeated pages harmless.
+- [ ] The sender reads the frozen members page by page and creates message rows in one transaction per
+      page. A unique key on `(campaign, customer, channel)` makes repeated pages harmless.
+- [ ] Delivery jobs are created round robin across tenants with a short ready queue per channel, so one
+      tenant's large campaign doesn't hold up another tenant's send for more than a few seconds.
+- [ ] Launch, pause, snapshot polling and opt-outs run in their own queues, never behind deliveries.
 - [ ] Content is filled in when the message row is created and stored, so retries send the same text.
 - [ ] At most `RATE_LIMIT_*_PER_SECOND` (100) messages per second per channel, across all workers.
 - [ ] Consent is applied when members are read and checked again for messages that waited longer than
@@ -309,4 +312,5 @@ provider and shows delivery status live.
 | Prometheus and Grafana in Compose | Metrics are exposed; collecting them is left to the environment |
 | Per-tenant custom customer fields | Needs a per-tenant catalog and ClickHouse `Map`/`JSON` columns; the LLM schema becomes per tenant |
 | Per-tenant provider accounts, breakers and rate limits | One provider account for every tenant in the demo |
-| Fair scheduling between tenants, tenant admin UI, tenant data export and deletion | Time budget; the data model already allows them |
+| Per-tenant rate limits and quotas (send share, previews, LLM calls, API requests) | Round robin covers fairness in sending; quotas need plans and an admin UI |
+| Tenant admin UI, tenant data export and deletion | Time budget; the data model already allows them |

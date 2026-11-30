@@ -77,6 +77,9 @@ runner), never logged and returned. The marketer's brief and customer contact de
 | `scc_send_to_delivery_seconds` | histogram | channel | |
 | `scc_dispatches` | gauge | status | |
 | `scc_fanout_page_duration_seconds` | histogram | — | |
+| `scc_feeder_admitted_total` | counter | channel | Jobs created by the round-robin feeder |
+| `scc_feeder_tenants_waiting` | gauge | channel | Tenants with messages waiting for admission |
+| `scc_admission_wait_seconds` | histogram | channel | Message created → admitted; shows whether tenants wait fairly |
 | `scc_jobs_queued` | gauge | queue, state | Queue depth, read periodically from River |
 | `scc_job_duration_seconds` | histogram | kind, outcome | |
 
