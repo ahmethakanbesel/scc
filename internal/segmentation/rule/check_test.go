@@ -1,0 +1,120 @@
+package rule_test
+
+import (
+	"encoding/json"
+	"strings"
+	"testing"
+
+	"github.com/google/go-cmp/cmp"
+
+	"github.com/ahmethakanbesel/smart-campaign-composer/internal/segmentation/catalog"
+	"github.com/ahmethakanbesel/smart-campaign-composer/internal/segmentation/rule"
+)
+
+var cat = catalog.New(catalog.Limits{MaxDepth: 3, MaxConditions: 5, MaxInValues: 3, MaxAmount: 365}, []string{"tr", "en"})
+
+func TestCheckNormalizes(t *testing.T) {
+	tests := []struct {
+		name string
+		in   string
+		want string
+	}{
+		{
+			name: "example rule",
+			in:   `{"op":"and","conditions":[{"field":"city","operator":"eq","value":"İstanbul"},{"field":"last_cart_add_at","operator":"within_last","value":{"amount":30,"unit":"day"}},{"field":"cart_open","operator":"eq","value":true}]}`,
+			want: `{"conditions":[{"field":"city","operator":"eq","value":"İstanbul"},{"field":"last_cart_add_at","operator":"within_last","value":{"amount":30,"unit":"day"}},{"field":"cart_open","operator":"eq","value":true}],"op":"and"}`,
+		},
+		{
+			name: "enum values ignore case and Turkish accents",
+			in:   `{"op":"or","conditions":[{"field":"city","operator":"in","value":["ISTANBUL","izmir","istanbul"]}]}`,
+			want: `{"conditions":[{"field":"city","operator":"in","value":["İstanbul","İzmir"]}],"op":"or"}`,
+		},
+		{
+			name: "plural units are accepted",
+			in:   `{"op":"and","conditions":[{"field":"signup_at","operator":"not_within_last","value":{"amount":2,"unit":"weeks"}}]}`,
+			want: `{"conditions":[{"field":"signup_at","operator":"not_within_last","value":{"amount":2,"unit":"week"}}],"op":"and"}`,
+		},
+		{
+			name: "nested not and null check",
+			in:   `{"op":"and","conditions":[{"op":"not","conditions":[{"field":"last_purchase_at","operator":"is_null"}]},{"field":"total_spent","operator":"between","value":{"min":100,"max":500.5}}]}`,
+			want: `{"conditions":[{"conditions":[{"field":"last_purchase_at","operator":"is_null"}],"op":"not"},{"field":"total_spent","operator":"between","value":{"min":100,"max":500.5}}],"op":"and"}`,
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			r, problems := rule.Check([]byte(tt.in), cat)
+			if len(problems) > 0 {
+				t.Fatalf("Check() problems:\n%v", problems)
+			}
+			got, err := json.Marshal(r)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if diff := cmp.Diff(tt.want, string(got)); diff != "" {
+				t.Errorf("normalized rule (-want +got):\n%s", diff)
+			}
+		})
+	}
+}
+
+func TestCheckProblems(t *testing.T) {
+	tests := []struct {
+		name string
+		in   string
+		want []string // "path code"
+	}{
+		{name: "not JSON", in: `{`, want: []string{" invalid_json"}},
+		{name: "root is not an object", in: `[]`, want: []string{" not_object"}},
+		{name: "unknown field", in: `{"op":"and","conditions":[{"field":"email","operator":"eq","value":"x"}]}`, want: []string{"/conditions/0/field unknown_field"}},
+		{name: "operator not allowed for type", in: `{"op":"and","conditions":[{"field":"last_cart_add_at","operator":"contains","value":1}]}`, want: []string{"/conditions/0/operator operator_not_allowed"}},
+		{name: "unknown enum value", in: `{"op":"and","conditions":[{"field":"city","operator":"eq","value":"Istanbol"}]}`, want: []string{"/conditions/0/value unknown_value"}},
+		{name: "injection attempt stays a value", in: `{"op":"and","conditions":[{"field":"city","operator":"eq","value":"'; DROP TABLE customers; --"}]}`, want: []string{"/conditions/0/value unknown_value"}},
+		{name: "value missing", in: `{"op":"and","conditions":[{"field":"total_orders","operator":"gt"}]}`, want: []string{"/conditions/0 value_required"}},
+		{name: "value given to is_null", in: `{"op":"and","conditions":[{"field":"last_purchase_at","operator":"is_null","value":1}]}`, want: []string{"/conditions/0/value value_not_allowed"}},
+		{name: "wrong value type", in: `{"op":"and","conditions":[{"field":"cart_open","operator":"eq","value":"yes"}]}`, want: []string{"/conditions/0/value value_type"}},
+		{name: "negative number", in: `{"op":"and","conditions":[{"field":"total_orders","operator":"gt","value":-1}]}`, want: []string{"/conditions/0/value value_type"}},
+		{name: "amount out of range", in: `{"op":"and","conditions":[{"field":"signup_at","operator":"within_last","value":{"amount":400,"unit":"day"}}]}`, want: []string{"/conditions/0/value/amount amount_out_of_range"}},
+		{name: "unknown unit", in: `{"op":"and","conditions":[{"field":"signup_at","operator":"within_last","value":{"amount":4,"unit":"year"}}]}`, want: []string{"/conditions/0/value/unit unknown_unit"}},
+		{name: "range order", in: `{"op":"and","conditions":[{"field":"total_spent","operator":"between","value":{"min":5,"max":1}}]}`, want: []string{"/conditions/0/value range_order"}},
+		{name: "too many in values", in: `{"op":"and","conditions":[{"field":"city","operator":"in","value":["Bursa","Ankara","Konya","Adana"]}]}`, want: []string{"/conditions/0/value too_many_values"}},
+		{name: "not needs one item", in: `{"op":"not","conditions":[{"field":"cart_open","operator":"eq","value":true},{"field":"cart_open","operator":"eq","value":false}]}`, want: []string{"/conditions not_needs_one_item"}},
+		{name: "empty group", in: `{"op":"and","conditions":[]}`, want: []string{"/conditions empty_group"}},
+		{name: "bad group op", in: `{"op":"xor","conditions":[{"field":"cart_open","operator":"eq","value":true}]}`, want: []string{"/op invalid_group_op"}},
+		{name: "unknown key", in: `{"op":"and","conditions":[{"field":"cart_open","operator":"eq","value":true,"sql":"1=1"}]}`, want: []string{"/conditions/0/sql unknown_key"}},
+		{name: "too deep", in: `{"op":"and","conditions":[{"op":"and","conditions":[{"op":"and","conditions":[{"op":"and","conditions":[{"field":"cart_open","operator":"eq","value":true}]}]}]}]}`, want: []string{"/conditions/0/conditions/0/conditions/0 too_deep"}},
+		{name: "too many conditions", in: `{"op":"and","conditions":[` + repeat(`{"field":"cart_open","operator":"eq","value":true}`, 6) + `]}`, want: []string{" too_many_conditions"}},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			_, problems := rule.Check([]byte(tt.in), cat)
+			got := make([]string, len(problems))
+			for i, p := range problems {
+				got[i] = p.Path + " " + p.Code
+			}
+			if diff := cmp.Diff(tt.want, got); diff != "" {
+				t.Errorf("problems (-want +got):\n%s\n%v", diff, problems)
+			}
+		})
+	}
+}
+
+func TestProblemMessageSuggests(t *testing.T) {
+	_, problems := rule.Check([]byte(`{"op":"and","conditions":[{"field":"city","operator":"eq","value":"Istanbol"}]}`), cat)
+	want := "/conditions/0/value: Istanbol is not a value of city (did you mean İstanbul?); allowed: " +
+		"İstanbul, Ankara, İzmir, Bursa, Antalya, Adana, Konya, Gaziantep, Kayseri, Eskişehir"
+	if got := problems.Error(); got != want {
+		t.Errorf("message = %q, want %q", got, want)
+	}
+}
+
+func TestHashIgnoresSpelling(t *testing.T) {
+	a, _ := rule.Check([]byte(`{"op":"and","conditions":[{"field":"city","operator":"eq","value":"istanbul"}]}`), cat)
+	b, _ := rule.Check([]byte(`{"conditions":[{"value":"İSTANBUL","operator":"eq","field":"city"}],"op":"and"}`), cat)
+	if a.Hash() != b.Hash() {
+		t.Error("equal rules have different hashes")
+	}
+}
+
+func repeat(s string, n int) string {
+	return strings.TrimSuffix(strings.Repeat(s+",", n), ",")
+}
