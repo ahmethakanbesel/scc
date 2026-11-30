@@ -1,0 +1,154 @@
+version: "2"
+
+run:
+  modules-download-mode: vendor
+  tests: true
+
+linters:
+  enable:
+    - bodyclose
+    - contextcheck
+    - depguard
+    - errname
+    - errorlint
+    - exhaustive
+    - forbidigo
+    - gocritic
+    - intrange
+    - misspell
+    - nilerr
+    - noctx
+    - perfsprint
+    - revive
+    - sloglint
+    - sqlclosecheck
+    - thelper
+    - unconvert
+    - unparam
+    - usestdlibvars
+  settings:
+    exhaustive:
+      default-signifies-exhaustive: true
+    sloglint:
+      kv-only: true
+      context: scope
+    revive:
+      rules:
+        - name: exported
+        - name: package-comments
+        - name: var-naming
+        - name: receiver-naming
+        - name: indent-error-flow
+        - name: unused-parameter
+          disabled: true
+    forbidigo:
+      analyze-types: true
+      forbid:
+        - pattern: ^os\.Exit$
+          msg: only cmd/*/main.go may exit
+        - pattern: ^os\.(Getenv|LookupEnv|Environ)$
+          msg: read configuration through the service's config struct
+        - pattern: ^tenant\.Trusted$
+          msg: tenant.Trusted is only for the job runner and tests (DECISIONS.md, 32)
+        - pattern: ^time\.Now$
+          msg: inject the clock (now func() time.Time)
+    depguard:
+      rules:
+        # Domain packages: everything under a service except its adapters and wiring.
+        domain:
+          files:
+            - "**/internal/api/*/**"
+            - "**/internal/sender/*/**"
+            - "**/internal/segmentation/*/**"
+            - "!**/pgstore/**"
+            - "!**/chstore/**"
+            - "!**/httpapi/**"
+            - "!**/*client/**"
+            - "!**/llm/**"
+            - "!$test"
+          deny:
+            - pkg: github.com/jackc/pgx
+              desc: domain packages don't talk to Postgres; use a store interface
+            - pkg: github.com/ClickHouse/clickhouse-go
+              desc: domain packages don't talk to ClickHouse; use a store interface
+            - pkg: net/http
+              desc: HTTP belongs in httpapi and *client adapters
+            - pkg: github.com/ahmethakanbesel/smart-campaign-composer/internal/gen
+              desc: generated code belongs in httpapi and *client adapters
+            - pkg: github.com/ahmethakanbesel/smart-campaign-composer/internal/platform/pg
+              desc: domain packages don't talk to Postgres
+            - pkg: github.com/ahmethakanbesel/smart-campaign-composer/internal/platform/ch
+              desc: domain packages don't talk to ClickHouse
+            - pkg: github.com/ahmethakanbesel/smart-campaign-composer/internal/platform/valkey
+              desc: domain packages don't talk to Valkey
+        api:
+          files: ["**/internal/api/**"]
+          deny:
+            - pkg: github.com/ahmethakanbesel/smart-campaign-composer/internal/sender
+              desc: services never import each other
+            - pkg: github.com/ahmethakanbesel/smart-campaign-composer/internal/segmentation
+              desc: services never import each other
+        sender:
+          files: ["**/internal/sender/**"]
+          deny:
+            - pkg: github.com/ahmethakanbesel/smart-campaign-composer/internal/api
+              desc: services never import each other
+            - pkg: github.com/ahmethakanbesel/smart-campaign-composer/internal/segmentation
+              desc: services never import each other
+        segmentation:
+          files: ["**/internal/segmentation/**"]
+          deny:
+            - pkg: github.com/ahmethakanbesel/smart-campaign-composer/internal/api
+              desc: services never import each other
+            - pkg: github.com/ahmethakanbesel/smart-campaign-composer/internal/sender
+              desc: services never import each other
+        composer:
+          files: ["**/internal/api/composer/**"]
+          deny:
+            - pkg: github.com/ahmethakanbesel/smart-campaign-composer/internal/api/segclient
+              desc: the composer must not reach customer data (DECISIONS.md, 28)
+            - pkg: github.com/ahmethakanbesel/smart-campaign-composer/internal/api/senderclient
+              desc: the composer must not reach customer data (DECISIONS.md, 28)
+        platform:
+          files: ["**/internal/platform/**", "**/internal/personalize/**"]
+          deny:
+            - pkg: github.com/ahmethakanbesel/smart-campaign-composer/internal/api
+              desc: platform holds no domain rules
+            - pkg: github.com/ahmethakanbesel/smart-campaign-composer/internal/sender
+              desc: platform holds no domain rules
+            - pkg: github.com/ahmethakanbesel/smart-campaign-composer/internal/segmentation
+              desc: platform holds no domain rules
+  exclusions:
+    generated: strict
+    paths:
+      - internal/gen
+      - vendor
+    rules:
+      - path: ^(cmd|tools)/
+        linters: [forbidigo]
+        text: os\.(Exit|Environ)
+      - path: ^internal/platform/(config|run)/
+        linters: [forbidigo]
+        text: os\.(Getenv|LookupEnv|Environ)
+      - path: _test\.go$
+        linters: [forbidigo]
+        text: tenant\.Trusted|time\.Now
+      - path: ^internal/platform/(jobs|buildinfo)/
+        linters: [forbidigo]
+        text: tenant\.Trusted|time\.Now
+      - path: ^cmd/|^internal/[^/]+/[^/]+\.go$|^internal/platform/
+        linters: [forbidigo]
+        text: time\.Now
+
+formatters:
+  enable:
+    - gofmt
+    - goimports
+  settings:
+    goimports:
+      local-prefixes:
+        - github.com/ahmethakanbesel/smart-campaign-composer
+  exclusions:
+    paths:
+      - internal/gen
+      - vendor
