@@ -75,6 +75,7 @@ Details: [docs/architecture.md](docs/architecture.md). Reasons for every choice:
 | [docs/llm.md](docs/llm.md) | Prompts, plan and content formats, checking loop, mock LLM, evaluation |
 | [docs/configuration.md](docs/configuration.md) | Every environment variable and its stage defaults |
 | [docs/observability.md](docs/observability.md) | Metrics, health, version, logs |
+| [DESIGN.md](DESIGN.md) | Visual system: layout, tokens, type, UI patterns |
 | [CLAUDE.md](CLAUDE.md) | Rules for AI coding agents working on this repository |
 
 ## Known limitations
