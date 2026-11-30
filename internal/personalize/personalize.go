@@ -150,3 +150,29 @@ func (t *Template) SuffixAfterPlaceholder() []string {
 	}
 	return out
 }
+
+// SMSLimit is the maximum SMS length, opt-out line included (DECISIONS.md, 30).
+const SMSLimit = 160
+
+// UnsubscribeLinkLen is the length of a per-message unsubscribe link (https://s.demo/u/xxxxxx).
+const UnsubscribeLinkLen = 23
+
+var smsOptOut = map[string]string{
+	"tr": "Çıkış: {{ unsubscribe_link }}",
+	"en": "Opt out: {{ unsubscribe_link }}",
+}
+
+// SMSOptOut returns the opt-out line added after every SMS in lang (English when unknown).
+func SMSOptOut(lang string) string {
+	if s, ok := smsOptOut[lang]; ok {
+		return s
+	}
+	return smsOptOut["en"]
+}
+
+// SMSBudget is how many characters the SMS text itself may use in lang: the limit minus a line break
+// and the opt-out line at its longest.
+func SMSBudget(lang string) int {
+	t, _ := Parse(SMSOptOut(lang)) // constant templates
+	return SMSLimit - 1 - t.MaxLen(map[string]int{"unsubscribe_link": UnsubscribeLinkLen})
+}

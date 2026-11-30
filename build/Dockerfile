@@ -7,6 +7,7 @@ COPY go.mod go.sum ./
 COPY vendor/ vendor/
 COPY cmd/ cmd/
 COPY internal/ internal/
+COPY prompts/ prompts/
 ARG BINARY
 ARG COMMIT=unknown
 ARG BUILT_AT=unknown
