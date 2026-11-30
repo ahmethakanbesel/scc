@@ -1,0 +1,243 @@
+# Features
+
+The feature set of Smart Campaign Composer and the acceptance criteria for each feature.
+Decisions and their reasons are in [DECISIONS.md](DECISIONS.md). How the parts fit together is in
+[docs/architecture.md](docs/architecture.md).
+
+A marketer describes a campaign in plain language. Claude turns the description into a campaign plan
+(audience, channels, schedule, A/B variants, tone) and writes SMS and email content for every language
+and variant. The marketer reviews, edits and approves. The system sends through a queue to a mock
+provider and shows delivery status live.
+
+## Scope at a glance
+
+| # | Feature | Priority | Source |
+|---|---|---|---|
+| F1 | Sign-in, users, RBAC with channel permissions | Core | Our scope |
+| F2 | Brief → campaign plan (LLM) | Core | Case |
+| F3 | Segment rules, checking, live reach preview | Core | Case |
+| F4 | Content generation with streaming, limits, personalization | Core | Case |
+| F5 | Localization (configurable languages, fallback) | Bonus | Case bonus |
+| F6 | A/B variants (defined in the brief, up to 10) | Bonus | Case bonus |
+| F7 | Review, editing, approval | Core | Case |
+| F8 | Scheduling and quiet hours | Bonus | Case bonus + our scope |
+| F9 | Sending: queue, rate limit, no duplicates, retries, circuit breaker, pause/resume/cancel | Core | Case |
+| F10 | Tracking and live dashboard | Core | Case |
+| F11 | Failed recipients: manual retry and CSV export | Core | Our scope |
+| F12 | Event and consent intake, event simulator | Core | Our scope |
+| F13 | Mock SMS/email provider and mock LLM | Core | Case |
+| F14 | Settings (languages, fallback language, quiet hours) | Core | Our scope |
+| F15 | Metrics, health checks, version endpoint | Core | Case |
+| F16 | One-command setup, tests, CI, lint, docs | Core | Case + bonus (CI) |
+
+## F1. Sign-in, users and RBAC
+
+- [ ] Users sign in with email and password. Sessions are kept in an httpOnly, SameSite cookie.
+- [ ] Permissions: `campaign.view`, `campaign.create`, `campaign.approve`, `campaign.send`,
+      `campaign.pause`, `campaign.retry`, `campaign.export`, `contact.unmask`, `settings.manage`,
+      `users.manage`.
+- [ ] Default roles are bundles of permissions: **Admin** (everything), **Marketer** (view, create,
+      approve, send, pause, retry, export), **Viewer** (view only).
+- [ ] Each user has channel permissions (SMS, email). A campaign can only use channels its creator is
+      allowed to use, and the plan's channels are limited to them.
+- [ ] Every permission check happens in the backend. The UI only hides what the user can't do.
+- [ ] Approvals, sends, pauses, retries, exports and settings changes are written to an audit log.
+- [ ] Admins can create users, assign roles and channel permissions, and deactivate users.
+
+## F2. Brief → campaign plan
+
+- [ ] The marketer writes a free-text brief (Turkish or English).
+- [ ] Claude returns a **campaign plan** as JSON: segment rule, channels, schedule, variants (angle and
+      weight), tone, campaign variables (discount, coupon code, expiry date), `assumptions` and
+      `unsupported`.
+- [ ] Every part of the plan is shown in the UI and can be edited: rule editor, channel selection,
+      schedule picker, variant list with weights.
+- [ ] `assumptions` (interpretations Claude made) and `unsupported` (parts of the brief it couldn't
+      express) are shown to the marketer and never dropped silently.
+- [ ] If the brief doesn't ask for A/B testing, the plan has one variant. If it asks for more variants
+      than allowed, the UI warns and the marketer decides.
+- [ ] Times such as "tomorrow at 10" are resolved using the current time and time zone given to Claude.
+      A schedule in the past is rejected.
+- [ ] Claude's output is checked in Go: JSON parse, JSON Schema, then domain checks. On failure, the
+      errors (with JSON paths) are sent back to Claude, up to `LLM_VALIDATION_MAX_RETRIES` times.
+      After that, the plan opens in the editor with the faulty parts highlighted.
+- [ ] If the LLM is unavailable (circuit breaker open, timeouts), the marketer can build the plan and
+      write the content by hand. Manual input goes through the same checks.
+
+## F3. Segment rules and reach preview
+
+- [ ] A segment is a rule tree: `and`/`or`/`not` groups with conditions on catalog fields, at most 3
+      levels deep and at most 20 conditions.
+- [ ] Only fields in the catalog are allowed, and each field only allows the operators that fit its type.
+- [ ] Enum values are matched ignoring case and Turkish accents, with "did you mean" suggestions.
+- [ ] Rules are turned into **parameterized** ClickHouse SQL. Nothing written by the LLM is ever part of
+      the SQL text.
+- [ ] Rule queries run as a read-only ClickHouse user with per-query time, row and memory limits.
+- [ ] The preview shows total reach, reach per channel (consent applied), the breakdown by language and a
+      few sample customers, with the time the count was taken.
+- [ ] A count of 0, or the whole customer base, shows a warning.
+- [ ] Previews are cached by rule hash for a short time and time out after `PREVIEW_TIMEOUT`.
+
+## F4. Content generation
+
+- [ ] Content is generated for every channel × language × variant in the plan and **streams** to the UI
+      as it is written.
+- [ ] SMS: at most **160 characters**, counted after personalization at its maximum length, including the
+      opt-out text added automatically.
+- [ ] Email: subject (at most **80 characters**), preview text, headline, body, button text and link. The
+      email uses a fixed layout; Claude writes fields, never raw HTML.
+- [ ] Personalization uses a small part of Liquid: `{{ first_name }}`, `{{ first_name | default: "Merhaba" }}`.
+      Only variables from the catalog are allowed. No loops or conditions.
+- [ ] Available variables: `first_name`, `last_name`, `city`, `last_cart_product`, `last_cart_price`,
+      `cart_item_count`, `loyalty_tier`, `discount`, `coupon_code`, `expiry_date`, `link`.
+      Email address and phone number can never be used in content.
+- [ ] Every piece is checked against the limits. Failed pieces are retried with the errors, then marked
+      for manual editing.
+- [ ] A single piece can be regenerated or edited by hand. The email body is edited in a rich-text editor
+      whose HTML is cleaned against an allowed-tag list on the server.
+- [ ] When the plan changes after generation, the content is marked out of date and must be regenerated
+      before approval.
+
+## F5. Localization
+
+- [ ] Languages are data: a settings table with code, name and an enabled flag. TR and EN are seeded.
+      Adding a language needs no code change.
+- [ ] Content is generated for every enabled language present in the segment, written directly in that
+      language.
+- [ ] Each customer gets content in their language. If their language has no content, the fallback
+      language (a system setting, TR by default) is used.
+- [ ] Number, price and date variables are formatted per language (`1.299,90 TL` / `TRY 1,299.90`).
+
+## F6. A/B variants
+
+- [ ] Variants come from the brief ("two versions, one urgent and one friendly, 70/30").
+- [ ] Up to `MAX_VARIANTS` (10) variants. Weights add up to 100.
+- [ ] A customer's variant is decided by a hash of campaign id and customer id, so it is stable across
+      retries and **the same on every channel**.
+- [ ] Each customer receives exactly one variant per channel.
+- [ ] The UI warns when a variant group would be very small.
+- [ ] The dashboard compares variants on sent, delivered, failed, opened and clicked, showing the size of
+      each group.
+
+## F7. Review, editing and approval
+
+- [ ] Campaign states (api): `draft → ready → approved → launched`, plus `cancelled`. Moves outside these
+      transitions are refused.
+- [ ] The preview shows every channel × language × variant piece with a real sample customer filled in
+      and live character counters.
+- [ ] Approval requires every piece to pass its checks. Approval freezes that exact content version
+      (stored with its hash).
+- [ ] Editing after approval moves the campaign back to `ready`.
+- [ ] Simultaneous edits are detected with optimistic locking (409 with the current version).
+- [ ] Approve, launch, pause, resume, cancel, retry and export accept an `Idempotency-Key` header and
+      return the stored response for a repeated key.
+
+## F8. Scheduling and quiet hours
+
+- [ ] A campaign is launched to send now or at a future date and time.
+- [ ] A scheduled campaign can be moved or cancelled until it starts.
+- [ ] A schedule starts exactly once, also after restarts and with several workers.
+- [ ] Quiet hours are set per channel (for example SMS 21:00–09:00) and applied in the **recipient's time
+      zone**, with the system time zone as fallback.
+- [ ] Messages falling inside quiet hours are held until the window ends, not dropped. Holding them does
+      not use up retry attempts.
+- [ ] Scheduling inside quiet hours shows a warning.
+
+## F9. Sending
+
+- [ ] When a send starts, the segment is frozen once (a snapshot with a fixed `as_of` time).
+- [ ] The sender reads the frozen members page by page and creates message rows and queue jobs in one
+      transaction per page. A unique key on `(campaign, customer, channel)` makes repeated pages harmless.
+- [ ] Content is filled in when the message row is created and stored, so retries send the same text.
+- [ ] At most `RATE_LIMIT_*_PER_SECOND` (100) messages per second per channel, across all workers.
+- [ ] Consent is applied when members are read and checked again for messages that waited longer than
+      `CONSENT_RECHECK_AFTER`.
+- [ ] Each provider call carries an idempotency key (`message_id` + generation). The mock provider ignores
+      repeats.
+- [ ] Errors are classified:
+  - **Temporary** (408, 429, 5xx, timeouts, connection errors): retried with exponential backoff and
+    random spread, honouring `Retry-After`, keeping the same idempotency key.
+  - **Permanent for one recipient** (invalid number, rejected mailbox): the message fails, no retry.
+  - **Systemic** (401/403, invalid sender account): the campaign is paused and an alert is shown.
+- [ ] A circuit breaker per provider and channel stops calls while the provider is failing. Messages are
+      postponed without using up attempts and resume when the breaker closes.
+- [ ] Each message has a maximum number of attempts and a total deadline. After that it is marked `dead`.
+- [ ] A running send can be paused, resumed and cancelled.
+- [ ] No message is ever sent twice to the same customer on the same channel for the same campaign.
+
+## F10. Tracking and live dashboard
+
+- [ ] The mock provider reports delivery status (delivered, failed) and simulated opens and clicks back to
+      the sender. Repeated callbacks are ignored.
+- [ ] The campaign dashboard updates live over server-sent events: queued, sent, delivered, retrying,
+      failed, dead, opened, clicked; broken down by channel, variant and language; with send speed and
+      progress.
+- [ ] The campaign list shows every campaign with its status and key numbers.
+- [ ] Circuit breaker state is shown ("SMS provider unavailable, sending paused").
+
+## F11. Failed recipients
+
+- [ ] After a send, failed and dead messages are listed with their failure reasons.
+- [ ] The marketer can retry selected messages (permission `campaign.retry`). By default only reasons
+      worth retrying are selected.
+- [ ] A manual retry runs consent, quiet hours and rate limits again. A clearly rejected message gets a new
+      idempotency key generation; an unknown outcome (timeout) keeps the same key.
+- [ ] Failed recipients can be exported as CSV (permission `campaign.export`). Contact details are masked
+      unless the user has `contact.unmask`. Cells starting with `=`, `+`, `-` or `@` are escaped.
+- [ ] Retries and exports are written to the audit log.
+
+## F12. Event and consent intake
+
+- [ ] The segmentation service accepts batched events (`cart_add`, `purchase`, …) with a client
+      `event_id` (duplicates are ignored) and a numeric `customer_id`.
+- [ ] Consent changes (opt-in, opt-out per channel) come in through the same service.
+- [ ] Per-customer features (`last_cart_add_at`, `last_purchase_at`, `total_orders`, `cart_open`, …) are
+      updated as events arrive. They never go stale with time; time windows are applied at query time.
+- [ ] Consent is eventually consistent: a change takes effect once stored in ClickHouse.
+- [ ] A simulator service produces events and opt-outs so segment counts change visibly in the demo.
+
+## F13. Mocks
+
+- [ ] **Mock provider:** configurable error, 429 (with `Retry-After`), timeout, invalid-recipient and
+      authentication-failure rates; latency; idempotency; delivery, open and click callbacks with
+      different rates per variant. Tests choose a fault with a request header.
+- [ ] **Mock LLM:** imitates the Claude Messages API, streaming included, so the real SDK and our parsing
+      are exercised. Scenarios: `valid`, `invalid_json`, `schema_error`, `refusal`, `slow`, chosen by a
+      default setting or a request header.
+- [ ] Everything runs without an API key.
+
+## F14. Settings
+
+- [ ] Admins manage enabled languages, the fallback language, the system time zone and quiet hours per
+      channel from the UI.
+- [ ] Settings use optimistic locking and are audited.
+
+## F15. Metrics, health and version
+
+- [ ] Every service exposes `/metrics` (Prometheus format), `/healthz`, `/readyz` and `/version` on its
+      admin port. See [docs/observability.md](docs/observability.md).
+- [ ] Every binary reports the git commit it was built from.
+
+## F16. Setup, tests and quality
+
+- [ ] `docker compose up` starts everything with seed data and the mocks, without an API key.
+- [ ] `make test` runs unit and integration tests. `make lint` runs golangci-lint and the frontend linters.
+- [ ] CI runs lint, tests, the frontend build and tests, builds the images and runs an end-to-end smoke test.
+- [ ] README, DECISIONS.md and `docs/` match the code. `docs/configuration.md` is generated from the
+      configuration structs.
+- [ ] Commits follow Conventional Commits without a scope.
+
+## Out of scope (known limitations and future work)
+
+| Item | Why not now |
+|---|---|
+| Personal-data check on the brief before LLM calls | Time and QA budget. No customer data is sent to the LLM by design; only the marketer's free text could contain it |
+| Second-person approval | Time budget. RBAC is in place, so it is a rule on top |
+| Saved segments with periodic refresh | Every campaign starts from a new brief; on-demand evaluation fits this flow |
+| Automatic A/B winner selection | Needs a test phase and a second send phase |
+| Unique coupon codes per customer | Needs a code pool and assignment without reuse |
+| Limits on messages per customer (frequency capping) | Not asked for |
+| SMS segment counting (GSM-7 / UCS-2) | The case defines the limit as 160 characters |
+| Shared circuit breaker state across sender replicas | Each process keeps its own state; enough for this scale |
+| Our own job queue implementation | River sits behind an interface; our own version is a stretch goal |
+| Prometheus and Grafana in Compose | Metrics are exposed; collecting them is left to the environment |
