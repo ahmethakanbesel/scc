@@ -1,0 +1,675 @@
+openapi: 3.0.3
+info:
+  title: Smart Campaign Composer API
+  version: 1.0.0
+  description: |
+    The browser's API. Sign-in sets the `scc_session` cookie. Tenant routes live under `/t/{tenant}`
+    (the tenant slug); the tenant never appears in a body (DECISIONS.md, 32). Errors and check results
+    carry a stable `code` and `params` for the UI to translate (DECISIONS.md, 33).
+servers:
+  - url: /api
+security:
+  - session: []
+paths:
+  /auth/login:
+    post:
+      operationId: login
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/LoginRequest" }
+      responses:
+        "200":
+          description: Signed in; the session cookie is set
+          headers:
+            Set-Cookie: { schema: { type: string } }
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Me" }
+        "401": { $ref: "#/components/responses/Error" }
+        default: { $ref: "#/components/responses/Error" }
+
+  /auth/logout:
+    post:
+      operationId: logout
+      responses:
+        "204":
+          description: Signed out
+          headers:
+            Set-Cookie: { schema: { type: string } }
+        default: { $ref: "#/components/responses/Error" }
+
+  /me:
+    get:
+      operationId: getMe
+      responses:
+        "200":
+          description: The signed-in user and their tenants
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Me" }
+        "401": { $ref: "#/components/responses/Error" }
+    patch:
+      operationId: updateMe
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/MeUpdate" }
+      responses:
+        "200":
+          description: Updated
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Me" }
+        default: { $ref: "#/components/responses/Error" }
+
+  /t/{tenant}/catalog:
+    get:
+      operationId: getCatalog
+      parameters: [{ $ref: "#/components/parameters/Tenant" }]
+      responses:
+        "200":
+          description: Segment fields and message variables
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Catalog" }
+        default: { $ref: "#/components/responses/Error" }
+
+  /t/{tenant}/preview:
+    post:
+      operationId: previewSegment
+      parameters: [{ $ref: "#/components/parameters/Tenant" }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/PreviewRequest" }
+      responses:
+        "200":
+          description: Reach of the rule
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Reach" }
+        "422":
+          description: The rule is invalid
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/CheckFailure" }
+        default: { $ref: "#/components/responses/Error" }
+
+  /t/{tenant}/campaigns:
+    get:
+      operationId: listCampaigns
+      parameters: [{ $ref: "#/components/parameters/Tenant" }]
+      responses:
+        "200":
+          description: Campaigns, newest first
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [campaigns]
+                properties:
+                  campaigns:
+                    type: array
+                    items: { $ref: "#/components/schemas/CampaignSummary" }
+        default: { $ref: "#/components/responses/Error" }
+    post:
+      operationId: createCampaign
+      summary: Create a campaign from a brief; Claude proposes the plan
+      parameters:
+        - $ref: "#/components/parameters/Tenant"
+        - $ref: "#/components/parameters/IdempotencyKey"
+        - $ref: "#/components/parameters/MockScenario"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/CreateCampaignRequest" }
+      responses:
+        "201":
+          description: Created with a checked plan
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Campaign" }
+        "422":
+          description: Claude's plan didn't pass the checks after the retries, or the model declined
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/CheckFailure" }
+        default: { $ref: "#/components/responses/Error" }
+
+  /t/{tenant}/campaigns/{campaign_id}:
+    get:
+      operationId: getCampaign
+      parameters:
+        - $ref: "#/components/parameters/Tenant"
+        - $ref: "#/components/parameters/CampaignID"
+      responses:
+        "200":
+          description: The campaign with its plan and content
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Campaign" }
+        "404": { $ref: "#/components/responses/Error" }
+        default: { $ref: "#/components/responses/Error" }
+
+  /t/{tenant}/campaigns/{campaign_id}/plan:
+    put:
+      operationId: updatePlan
+      summary: Replace the plan after manual edits; content becomes out of date
+      parameters:
+        - $ref: "#/components/parameters/Tenant"
+        - $ref: "#/components/parameters/CampaignID"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/UpdatePlanRequest" }
+      responses:
+        "200":
+          description: Updated
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Campaign" }
+        "409": { $ref: "#/components/responses/Error" }
+        "422":
+          description: The plan doesn't pass the checks
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/CheckFailure" }
+        default: { $ref: "#/components/responses/Error" }
+
+  /t/{tenant}/campaigns/{campaign_id}/content/generate:
+    post:
+      operationId: generateContent
+      summary: Write every piece (or the given ones); progress streams as server-sent events
+      description: |
+        Responds with `text/event-stream`. Events: `piece_started` {channel?, language, variant},
+        `delta` {language, variant, text}, `piece_done` {piece}, `done` {campaign}, `error` {code}.
+      parameters:
+        - $ref: "#/components/parameters/Tenant"
+        - $ref: "#/components/parameters/CampaignID"
+        - $ref: "#/components/parameters/MockScenario"
+      requestBody:
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/GenerateRequest" }
+      responses:
+        "200":
+          description: Event stream
+          content:
+            text/event-stream:
+              schema: { type: string }
+        default: { $ref: "#/components/responses/Error" }
+
+  /t/{tenant}/campaigns/{campaign_id}/content/{channel}/{language}/{variant}:
+    put:
+      operationId: updatePiece
+      summary: Save a hand-edited piece; it is checked like generated content
+      parameters:
+        - $ref: "#/components/parameters/Tenant"
+        - $ref: "#/components/parameters/CampaignID"
+        - { name: channel, in: path, required: true, schema: { $ref: "#/components/schemas/Channel" } }
+        - { name: language, in: path, required: true, schema: { type: string } }
+        - { name: variant, in: path, required: true, schema: { type: string } }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/UpdatePieceRequest" }
+      responses:
+        "200":
+          description: Saved with its check results
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Campaign" }
+        "409": { $ref: "#/components/responses/Error" }
+        default: { $ref: "#/components/responses/Error" }
+
+  /t/{tenant}/campaigns/{campaign_id}/approve:
+    post:
+      operationId: approveCampaign
+      parameters:
+        - $ref: "#/components/parameters/Tenant"
+        - $ref: "#/components/parameters/CampaignID"
+        - $ref: "#/components/parameters/IdempotencyKey"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/VersionRequest" }
+      responses:
+        "200":
+          description: Approved
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Campaign" }
+        "409": { $ref: "#/components/responses/Error" }
+        default: { $ref: "#/components/responses/Error" }
+
+  /t/{tenant}/campaigns/{campaign_id}/launch:
+    post:
+      operationId: launchCampaign
+      summary: Hand the approved campaign to the sender, now or at its scheduled time
+      parameters:
+        - $ref: "#/components/parameters/Tenant"
+        - $ref: "#/components/parameters/CampaignID"
+        - $ref: "#/components/parameters/IdempotencyKey"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/VersionRequest" }
+      responses:
+        "200":
+          description: Launched
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Campaign" }
+        "409": { $ref: "#/components/responses/Error" }
+        default: { $ref: "#/components/responses/Error" }
+
+  /t/{tenant}/campaigns/{campaign_id}/cancel:
+    post:
+      operationId: cancelCampaign
+      parameters:
+        - $ref: "#/components/parameters/Tenant"
+        - $ref: "#/components/parameters/CampaignID"
+        - $ref: "#/components/parameters/IdempotencyKey"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/VersionRequest" }
+      responses:
+        "200":
+          description: Cancelled
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Campaign" }
+        "409": { $ref: "#/components/responses/Error" }
+        default: { $ref: "#/components/responses/Error" }
+
+  /t/{tenant}/settings:
+    get:
+      operationId: getSettings
+      parameters: [{ $ref: "#/components/parameters/Tenant" }]
+      responses:
+        "200":
+          description: Tenant settings
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Settings" }
+        default: { $ref: "#/components/responses/Error" }
+    put:
+      operationId: updateSettings
+      parameters: [{ $ref: "#/components/parameters/Tenant" }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/Settings" }
+      responses:
+        "200":
+          description: Saved
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Settings" }
+        "409": { $ref: "#/components/responses/Error" }
+        "422": { $ref: "#/components/responses/Error" }
+        default: { $ref: "#/components/responses/Error" }
+
+components:
+  securitySchemes:
+    session:
+      type: apiKey
+      in: cookie
+      name: scc_session
+
+  parameters:
+    Tenant:
+      name: tenant
+      in: path
+      required: true
+      description: Tenant slug
+      schema: { type: string, pattern: "^[a-z0-9][a-z0-9-]{1,62}$" }
+    CampaignID:
+      name: campaign_id
+      in: path
+      required: true
+      schema: { type: string, format: uuid }
+    IdempotencyKey:
+      name: Idempotency-Key
+      in: header
+      required: false
+      schema: { type: string, maxLength: 128 }
+    MockScenario:
+      name: X-Mock-Scenario
+      in: header
+      required: false
+      description: Mock LLM scenario (dev and test only; ignored in prod)
+      schema: { type: string }
+
+  responses:
+    Error:
+      description: Error
+      content:
+        application/json:
+          schema: { $ref: "#/components/schemas/Error" }
+
+  schemas:
+    Error:
+      type: object
+      required: [code]
+      properties:
+        code: { type: string }
+        params: { type: object, additionalProperties: true }
+
+    Problem:
+      type: object
+      required: [path, code]
+      properties:
+        path: { type: string }
+        code: { type: string }
+        params: { type: object, additionalProperties: true }
+
+    CheckFailure:
+      type: object
+      required: [code, problems]
+      properties:
+        code: { type: string, description: "plan_invalid, model_refused, model_truncated, rule_invalid…" }
+        problems:
+          type: array
+          items: { $ref: "#/components/schemas/Problem" }
+        attempts: { type: integer }
+
+    Channel:
+      type: string
+      enum: [sms, email]
+
+    Role:
+      type: string
+      enum: [admin, marketer, viewer]
+
+    LoginRequest:
+      type: object
+      required: [email, password]
+      additionalProperties: false
+      properties:
+        email: { type: string, maxLength: 254 }
+        password: { type: string, maxLength: 200 }
+
+    Me:
+      type: object
+      required: [id, email, name, locale, memberships]
+      properties:
+        id: { type: string, format: uuid }
+        email: { type: string }
+        name: { type: string }
+        locale: { type: string, enum: [tr, en] }
+        memberships:
+          type: array
+          items: { $ref: "#/components/schemas/Membership" }
+
+    Membership:
+      type: object
+      required: [tenant_slug, tenant_name, role, channels]
+      properties:
+        tenant_slug: { type: string }
+        tenant_name: { type: string }
+        role: { $ref: "#/components/schemas/Role" }
+        channels:
+          type: array
+          items: { $ref: "#/components/schemas/Channel" }
+
+    MeUpdate:
+      type: object
+      additionalProperties: false
+      properties:
+        locale: { type: string, enum: [tr, en] }
+
+    Catalog:
+      type: object
+      required: [fields, variables]
+      properties:
+        fields:
+          type: array
+          items: { $ref: "#/components/schemas/CatalogField" }
+        variables:
+          type: array
+          items: { $ref: "#/components/schemas/CatalogVariable" }
+
+    CatalogField:
+      type: object
+      required: [name, type, operators]
+      properties:
+        name: { type: string }
+        type: { type: string }
+        operators:
+          type: array
+          items: { type: string }
+        values:
+          type: array
+          items: { type: string }
+
+    CatalogVariable:
+      type: object
+      required: [name, source, max_len]
+      properties:
+        name: { type: string }
+        source: { type: string }
+        max_len: { type: integer }
+
+    Rule:
+      type: object
+      additionalProperties: true
+
+    PreviewRequest:
+      type: object
+      required: [rule]
+      additionalProperties: false
+      properties:
+        rule: { $ref: "#/components/schemas/Rule" }
+
+    Reach:
+      type: object
+      required: [total, sms, email, by_language, samples, as_of]
+      properties:
+        total: { type: integer, format: int64 }
+        sms: { type: integer, format: int64 }
+        email: { type: integer, format: int64 }
+        by_language:
+          type: object
+          additionalProperties: { type: integer, format: int64 }
+        samples:
+          type: array
+          items: { $ref: "#/components/schemas/Sample" }
+        as_of: { type: string, format: date-time }
+
+    Sample:
+      type: object
+      required: [customer_id, first_name, city, language]
+      properties:
+        customer_id: { type: integer, format: uint64 }
+        first_name: { type: string }
+        city: { type: string }
+        language: { type: string }
+
+    CreateCampaignRequest:
+      type: object
+      required: [brief]
+      additionalProperties: false
+      properties:
+        brief: { type: string, minLength: 10, maxLength: 4000 }
+
+    Plan:
+      type: object
+      required: [name, segment, channels, variants, tone, campaign_vars, assumptions, unsupported]
+      properties:
+        name: { type: string }
+        segment: { $ref: "#/components/schemas/Rule" }
+        channels:
+          type: array
+          items: { $ref: "#/components/schemas/Channel" }
+        schedule:
+          type: object
+          nullable: true
+          required: [send_at]
+          properties:
+            send_at: { type: string, format: date-time }
+        variants:
+          type: array
+          items: { $ref: "#/components/schemas/Variant" }
+        tone: { type: string }
+        campaign_vars: { $ref: "#/components/schemas/CampaignVars" }
+        assumptions:
+          type: array
+          items: { type: string }
+        unsupported:
+          type: array
+          items: { type: string }
+
+    Variant:
+      type: object
+      required: [key, angle, weight]
+      properties:
+        key: { type: string }
+        angle: { type: string }
+        weight: { type: integer }
+
+    CampaignVars:
+      type: object
+      properties:
+        discount: { type: integer }
+        coupon_code: { type: string }
+        expiry_date: { type: string }
+
+    Piece:
+      type: object
+      required: [channel, language, variant, fields, status, source, problems, lengths, version]
+      properties:
+        channel: { $ref: "#/components/schemas/Channel" }
+        language: { type: string }
+        variant: { type: string }
+        fields:
+          type: object
+          additionalProperties: { type: string }
+        status: { type: string, enum: [pending, generating, valid, invalid, failed, stale] }
+        source: { type: string, enum: [llm, manual] }
+        problems:
+          type: array
+          items: { $ref: "#/components/schemas/Problem" }
+        lengths:
+          type: object
+          description: Length of each field with placeholders at their longest, and its limit
+          additionalProperties: { $ref: "#/components/schemas/Length" }
+        version: { type: integer }
+
+    Length:
+      type: object
+      required: [length, limit]
+      properties:
+        length: { type: integer }
+        limit: { type: integer }
+
+    CampaignStatus:
+      type: string
+      enum: [draft, ready, approved, launched, cancelled]
+
+    CampaignSummary:
+      type: object
+      required: [id, name, status, channels, created_at, updated_at]
+      properties:
+        id: { type: string, format: uuid }
+        name: { type: string }
+        status: { $ref: "#/components/schemas/CampaignStatus" }
+        channels:
+          type: array
+          items: { $ref: "#/components/schemas/Channel" }
+        schedule_at: { type: string, format: date-time }
+        launched_at: { type: string, format: date-time }
+        created_at: { type: string, format: date-time }
+        updated_at: { type: string, format: date-time }
+
+    Campaign:
+      type: object
+      required: [id, name, brief, status, languages, pieces, content_stale, version, created_at, updated_at]
+      properties:
+        id: { type: string, format: uuid }
+        name: { type: string }
+        brief: { type: string }
+        status: { $ref: "#/components/schemas/CampaignStatus" }
+        plan: { $ref: "#/components/schemas/Plan" }
+        reach: { $ref: "#/components/schemas/Reach" }
+        languages:
+          type: array
+          items: { type: string }
+        pieces:
+          type: array
+          items: { $ref: "#/components/schemas/Piece" }
+        content_stale: { type: boolean, description: The plan changed after the content was written }
+        approved_by: { type: string }
+        approved_at: { type: string, format: date-time }
+        dispatch_id: { type: string, format: uuid }
+        launched_at: { type: string, format: date-time }
+        version: { type: integer }
+        created_at: { type: string, format: date-time }
+        updated_at: { type: string, format: date-time }
+
+    UpdatePlanRequest:
+      type: object
+      required: [plan, version]
+      additionalProperties: false
+      properties:
+        plan: { $ref: "#/components/schemas/Plan" }
+        version: { type: integer }
+
+    GenerateRequest:
+      type: object
+      additionalProperties: false
+      properties:
+        only:
+          type: array
+          description: Regenerate only these language/variant pairs; empty writes everything
+          items:
+            type: object
+            required: [language, variant]
+            properties:
+              language: { type: string }
+              variant: { type: string }
+
+    UpdatePieceRequest:
+      type: object
+      required: [fields, version]
+      additionalProperties: false
+      properties:
+        fields:
+          type: object
+          additionalProperties: { type: string }
+        version: { type: integer }
+
+    VersionRequest:
+      type: object
+      required: [version]
+      additionalProperties: false
+      properties:
+        version: { type: integer, description: The campaign version the user saw }
+
+    Settings:
+      type: object
+      required: [enabled_languages, fallback_language, timezone, version]
+      additionalProperties: false
+      properties:
+        enabled_languages:
+          type: array
+          minItems: 1
+          items: { type: string, enum: [tr, en] }
+        fallback_language: { type: string, enum: [tr, en] }
+        timezone: { type: string }
+        quiet_hours_start: { type: string, pattern: "^([01][0-9]|2[0-3]):[0-5][0-9]$", nullable: true }
+        quiet_hours_end: { type: string, pattern: "^([01][0-9]|2[0-3]):[0-5][0-9]$", nullable: true }
+        version: { type: integer }

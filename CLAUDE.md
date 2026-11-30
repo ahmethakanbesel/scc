@@ -53,7 +53,8 @@ project, databases, `scc_` metrics, `scc_session` cookie).
 - The tenant comes only from the URL (`/t/{tenant}`) via middleware, or from the signed internal token.
   Never accept `tenant_id` in a request body, and never add it to an OpenAPI schema.
 - Database access goes through `db.InTenant(ctx, tenantID, fn)`; stores take its `pg.Tx`. Inserts omit
-  `tenant_id` (the column default fills it). `tenant.Trusted` only in the job runner and tests.
+  `tenant_id` (the column default fills it). `tenant.Trusted` only where access was checked: the job
+  runner, the api's tenant middleware, the internal token verifier, seed, and tests.
 - Every new tenant-owned table: `tenant_id` first in the primary key, `ENABLE` + `FORCE ROW LEVEL
   SECURITY`, the `tenant_isolation` policy, composite foreign keys, no `UPDATE` grant on `tenant_id`.
   The schema test fails otherwise.

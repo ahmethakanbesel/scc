@@ -279,7 +279,8 @@ web/                          # Vue app (Bun); UI strings in src/i18n/locales/{e
 - Only `httpapi` packages import generated servers; only `*client` adapters import generated clients.
 - `api/composer` imports nothing that carries customer data.
 - Stores accept only a `pg.Tx` from `db.InTenant`; the raw pool is not exported. `tenant.Trusted` is
-  allowed only in the job runner and tests (`forbidigo`).
+  allowed only where access was checked: the tenant middleware, the internal token verifier, the job
+  runner, seed and tests (`forbidigo`).
 
 ### Inside a service: `segmentation` as an example
 

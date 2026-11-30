@@ -1,6 +1,7 @@
 package composer
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"fmt"
@@ -134,9 +135,9 @@ func (in PlanInput) userMessage() string {
 		in.Now.Format(time.RFC3339), in.Timezone, strings.Join(in.AllowedChannels, ", "), strings.Join(in.EnabledLanguages, ", "), in.Brief)
 }
 
-// CheckPlan applies the business rules to a plan that matches the schema: channels the user may use,
-// variant keys and weights, schedule window. Segment rules are checked by segmentation.
-func CheckPlan(p Plan, allowedChannels []string, maxVariants int, now time.Time) []Problem {
+// checkBusiness applies the business rules to a plan that matches the schema: channels the user may
+// use, variant keys and weights, schedule window. Segment rules are checked by segmentation.
+func checkBusiness(p Plan, allowedChannels []string, maxVariants int, now time.Time) []Problem {
 	var out []Problem
 	for i, ch := range p.Channels {
 		if !slices.Contains(allowedChannels, ch) {
@@ -175,6 +176,32 @@ func (c *Composer) checkPlanReply(ctx context.Context, text string, in PlanInput
 	if problems != nil {
 		return Plan{}, problems, nil
 	}
+	return c.checkPlanValue(ctx, v, in.AllowedChannels, in.Now)
+}
+
+// CheckPlan runs a hand-edited plan through the same checks as Claude's: schema, segment rule,
+// business rules. It returns the plan with its segment normalized.
+func (c *Composer) CheckPlan(ctx context.Context, p Plan, allowedChannels []string, now time.Time) (Plan, []Problem, error) {
+	if p.Assumptions == nil {
+		p.Assumptions = []string{}
+	}
+	if p.Unsupported == nil {
+		p.Unsupported = []string{}
+	}
+	raw, err := json.Marshal(p)
+	if err != nil {
+		return Plan{}, nil, err
+	}
+	dec := json.NewDecoder(bytes.NewReader(raw))
+	dec.UseNumber()
+	var v any
+	if err := dec.Decode(&v); err != nil {
+		return Plan{}, nil, err
+	}
+	return c.checkPlanValue(ctx, v, allowedChannels, now)
+}
+
+func (c *Composer) checkPlanValue(ctx context.Context, v any, allowedChannels []string, now time.Time) (Plan, []Problem, error) {
 	if err := c.planSchema.Validate(v); err != nil {
 		return Plan{}, schemaProblems(err), nil
 	}
@@ -187,6 +214,7 @@ func (c *Composer) checkPlanReply(ctx context.Context, text string, in PlanInput
 	if err != nil {
 		return Plan{}, nil, err
 	}
+	var problems []Problem
 	for _, rp := range ruleProblems {
 		rp.Path = "/segment" + rp.Path
 		problems = append(problems, rp)
@@ -194,6 +222,6 @@ func (c *Composer) checkPlanReply(ctx context.Context, text string, in PlanInput
 	if len(ruleProblems) == 0 {
 		p.Segment = normalized
 	}
-	problems = append(problems, CheckPlan(p, in.AllowedChannels, c.cfg.MaxVariants, in.Now)...)
+	problems = append(problems, checkBusiness(p, allowedChannels, c.cfg.MaxVariants, now)...)
 	return p, problems, nil
 }

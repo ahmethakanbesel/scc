@@ -80,6 +80,7 @@ CREATE TABLE campaigns (
   status        text NOT NULL DEFAULT 'draft' CHECK (status IN ('draft', 'ready', 'approved', 'launched', 'cancelled')),
   plan          jsonb,
   plan_hash     text,
+  languages     text[] NOT NULL,
   schedule_at   timestamptz,
   launched_at   timestamptz,
   dispatch_id   uuid,
@@ -90,7 +91,7 @@ CREATE TABLE campaigns (
   PRIMARY KEY (tenant_id, id)
 );
 CREATE INDEX campaigns_recent ON campaigns (tenant_id, created_at DESC);
-GRANT UPDATE (name, brief, status, plan, plan_hash, schedule_at, launched_at, dispatch_id, updated_at, version) ON campaigns TO scc_app;
+GRANT UPDATE (name, brief, status, plan, plan_hash, languages, schedule_at, launched_at, dispatch_id, updated_at, version) ON campaigns TO scc_app;
 
 -- One piece per channel × language × variant.
 CREATE TABLE campaign_content (
@@ -100,7 +101,7 @@ CREATE TABLE campaign_content (
   language    text NOT NULL,
   variant     text NOT NULL,
   fields      jsonb NOT NULL DEFAULT '{}', -- sms: text; email: subject, preview, headline, body, button
-  status      text NOT NULL DEFAULT 'pending' CHECK (status IN ('pending', 'generating', 'valid', 'invalid', 'failed')),
+  status      text NOT NULL DEFAULT 'pending' CHECK (status IN ('pending', 'generating', 'valid', 'invalid', 'failed', 'stale')),
   source      text NOT NULL DEFAULT 'llm' CHECK (source IN ('llm', 'manual')),
   checks      jsonb NOT NULL DEFAULT '[]',
   updated_at  timestamptz NOT NULL DEFAULT now(),

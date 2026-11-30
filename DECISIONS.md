@@ -519,7 +519,8 @@ future work. Deliveries are processed round robin across tenants (36).
   specs). Between services the tenant travels in the signed internal token, never in a body or a plain
   header.
 - **Go.** `tenant.ID` has an unexported field, so it can't be built from an arbitrary UUID. It comes from
-  the HTTP middleware or from `tenant.Trusted` (job runner and tests only, enforced by `forbidigo`).
+  `tenant.Trusted`, which `forbidigo` allows only where access was checked: the HTTP middleware (URL
+  slug plus membership), the internal token verifier, the job runner, seed and tests.
   Stores only accept a `pg.Tx` from `db.InTenant(ctx, tenantID, fn)`, which runs
   `set_config('app.tenant_id', …, true)` at the start of the transaction. The raw pool is not exported,
   so a query without a tenant does not compile. River job arguments carry the tenant and the job runner

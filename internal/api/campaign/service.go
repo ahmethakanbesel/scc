@@ -1,0 +1,437 @@
+package campaign
+
+import (
+	"context"
+	"errors"
+	"sync"
+	"time"
+
+	"github.com/google/uuid"
+	"golang.org/x/sync/errgroup"
+
+	"github.com/ahmethakanbesel/smart-campaign-composer/internal/api/access"
+	"github.com/ahmethakanbesel/smart-campaign-composer/internal/api/composer"
+	"github.com/ahmethakanbesel/smart-campaign-composer/internal/platform/tenant"
+)
+
+// Store keeps campaigns. Save inserts when expectVersion is 0 and otherwise fails with ErrVersion when
+// the stored version differs; it stores the next version.
+type Store interface {
+	Get(ctx context.Context, t tenant.ID, id uuid.UUID) (*Campaign, error)
+	List(ctx context.Context, t tenant.ID, limit int) ([]State, error)
+	Save(ctx context.Context, t tenant.ID, c *Campaign, expectVersion int) error
+	// SavePiece stores one piece without touching the campaign row; generation uses it so parallel
+	// calls don't conflict.
+	SavePiece(ctx context.Context, t tenant.ID, id uuid.UUID, p Piece) error
+}
+
+// Composer is the LLM side (implemented by composer.Composer).
+type Composer interface {
+	ExtractPlan(ctx context.Context, in composer.PlanInput) (composer.PlanResult, error)
+	CheckPlan(ctx context.Context, p composer.Plan, allowedChannels []string, now time.Time) (composer.Plan, []composer.Problem, error)
+	GenerateContent(ctx context.Context, in composer.ContentInput, onText func(string) error) (composer.ContentResult, error)
+	CheckPiece(channel, language string, fields map[string]string) []composer.Problem
+}
+
+// Settings are the tenant settings a campaign needs.
+type Settings struct {
+	Languages []string
+	Timezone  string
+}
+
+// SettingsSource reads a tenant's settings.
+type SettingsSource interface {
+	ForCampaigns(ctx context.Context, t tenant.ID) (Settings, error)
+}
+
+// Dispatcher hands an approved campaign to the sender.
+type Dispatcher interface {
+	Dispatch(ctx context.Context, t tenant.ID, c *Campaign) (uuid.UUID, error)
+}
+
+// Auditor records who did what.
+type Auditor interface {
+	Record(ctx context.Context, t tenant.ID, actor uuid.UUID, action, targetType, targetID string, details map[string]any)
+}
+
+// Service runs the campaign use cases.
+type Service struct {
+	store       Store
+	composer    func(ctx context.Context) (Composer, error)
+	settings    SettingsSource
+	dispatcher  Dispatcher
+	audit       Auditor
+	concurrency int
+	now         func() time.Time
+}
+
+// NewService returns the use cases. The composer is resolved per call because it is built from the
+// segmentation catalog, which may not be reachable at startup.
+func NewService(store Store, comp func(ctx context.Context) (Composer, error), settings SettingsSource, dispatcher Dispatcher, audit Auditor, concurrency int, now func() time.Time) *Service {
+	return &Service{store: store, composer: comp, settings: settings, dispatcher: dispatcher, audit: audit, concurrency: max(concurrency, 1), now: now}
+}
+
+// Actor is the signed-in user acting in a tenant.
+type Actor struct {
+	UserID     uuid.UUID
+	Membership access.Membership
+}
+
+func (a Actor) require(p access.Permission) error {
+	if !a.Membership.Can(p) {
+		return ErrNotAllowed
+	}
+	return nil
+}
+
+// PlanFailure explains why no plan could be made.
+type PlanFailure struct {
+	Err      error
+	Problems []composer.Problem
+	Attempts int
+}
+
+// Create stores a draft and asks the composer for a plan. When the composer fails, the draft is kept
+// without a plan and the failure is returned, so the marketer can retry or write the plan by hand.
+func (s *Service) Create(ctx context.Context, t tenant.ID, a Actor, brief, scenario string) (*Campaign, *PlanFailure, error) {
+	if err := a.require(access.WriteCampaigns); err != nil {
+		return nil, nil, err
+	}
+	st, err := s.settings.ForCampaigns(ctx, t)
+	if err != nil {
+		return nil, nil, err
+	}
+	comp, err := s.composer(ctx)
+	if err != nil {
+		return nil, nil, err
+	}
+	now := s.now()
+	id, err := uuid.NewV7()
+	if err != nil {
+		return nil, nil, err
+	}
+	c := New(id, brief, st.Languages, a.UserID, now)
+	loc, err := time.LoadLocation(st.Timezone)
+	if err != nil {
+		loc = time.UTC
+	}
+	res, err := comp.ExtractPlan(ctx, composer.PlanInput{
+		Brief: brief, Now: now.In(loc), Timezone: st.Timezone, AllowedChannels: a.Membership.Channels,
+		EnabledLanguages: st.Languages, Scenario: scenario, Call: composer.CallInfo{CampaignID: &id},
+	})
+	var failure *PlanFailure
+	switch {
+	case err == nil:
+		if err := c.SetPlan(res.Plan, now); err != nil {
+			return nil, nil, err
+		}
+	case composer.IsModelError(err):
+		failure = &PlanFailure{Err: err, Problems: res.Problems, Attempts: res.Attempts}
+	default:
+		return nil, nil, err
+	}
+	if err := s.store.Save(ctx, t, c, 0); err != nil {
+		return nil, nil, err
+	}
+	s.audit.Record(ctx, t, a.UserID, "campaign.created", "campaign", id.String(), map[string]any{"plan_attempts": res.Attempts})
+	return c, failure, nil
+}
+
+// Get returns a campaign.
+func (s *Service) Get(ctx context.Context, t tenant.ID, a Actor, id uuid.UUID) (*Campaign, error) {
+	if err := a.require(access.ReadCampaigns); err != nil {
+		return nil, err
+	}
+	return s.store.Get(ctx, t, id)
+}
+
+// List returns recent campaigns.
+func (s *Service) List(ctx context.Context, t tenant.ID, a Actor) ([]State, error) {
+	if err := a.require(access.ReadCampaigns); err != nil {
+		return nil, err
+	}
+	return s.store.List(ctx, t, 200)
+}
+
+// UpdatePlan replaces the plan after the marketer's edits. The plan passes the same checks as Claude's.
+func (s *Service) UpdatePlan(ctx context.Context, t tenant.ID, a Actor, id uuid.UUID, p composer.Plan, version int) (*Campaign, []composer.Problem, error) {
+	if err := a.require(access.WriteCampaigns); err != nil {
+		return nil, nil, err
+	}
+	comp, err := s.composer(ctx)
+	if err != nil {
+		return nil, nil, err
+	}
+	c, err := s.load(ctx, t, id, version)
+	if err != nil {
+		return nil, nil, err
+	}
+	checked, problems, err := comp.CheckPlan(ctx, p, a.Membership.Channels, s.now())
+	if err != nil || len(problems) > 0 {
+		return nil, problems, err
+	}
+	if err := c.SetPlan(checked, s.now()); err != nil {
+		return nil, nil, err
+	}
+	if err := s.store.Save(ctx, t, c, version); err != nil {
+		return nil, nil, err
+	}
+	s.audit.Record(ctx, t, a.UserID, "campaign.plan_updated", "campaign", id.String(), nil)
+	return c, nil, nil
+}
+
+// Event reports content generation progress.
+type Event struct {
+	Kind     string // piece_started, delta, piece_done, error
+	Language string
+	Variant  string
+	Text     string
+	Piece    *Piece
+	Code     string
+}
+
+// Only selects one language and variant to write.
+type Only struct {
+	Language string
+	Variant  string
+}
+
+// Generate writes content for every language × variant (or only the given ones), in parallel up to
+// the concurrency limit, reporting progress through emit. It returns the updated campaign.
+func (s *Service) Generate(ctx context.Context, t tenant.ID, a Actor, id uuid.UUID, only []Only, scenario string, emit func(Event)) (*Campaign, error) {
+	if err := a.require(access.WriteCampaigns); err != nil {
+		return nil, err
+	}
+	comp, err := s.composer(ctx)
+	if err != nil {
+		return nil, err
+	}
+	c, err := s.store.Get(ctx, t, id)
+	if err != nil {
+		return nil, err
+	}
+	if c.plan == nil {
+		return nil, ErrNoPlan
+	}
+	if !a.Membership.AllowsChannels(c.plan.Channels) {
+		return nil, ErrNotAllowed
+	}
+	type job struct {
+		lang    string
+		variant composer.Variant
+	}
+	var jobs []job
+	var keys []Key
+	for _, lang := range c.languages {
+		for _, v := range c.plan.Variants {
+			if len(only) > 0 && !contains(only, Only{lang, v.Key}) {
+				continue
+			}
+			jobs = append(jobs, job{lang, v})
+			for _, ch := range c.plan.Channels {
+				keys = append(keys, Key{Channel: ch, Language: lang, Variant: v.Key})
+			}
+		}
+	}
+	version := c.version
+	if err := c.StartGenerating(keys, s.now()); err != nil {
+		return nil, err
+	}
+	if err := s.store.Save(ctx, t, c, version); err != nil {
+		return nil, err
+	}
+
+	var mu sync.Mutex // serializes emit and the aggregate
+	safeEmit := func(e Event) { mu.Lock(); defer mu.Unlock(); emit(e) }
+	g, gctx := errgroup.WithContext(ctx)
+	g.SetLimit(s.concurrency)
+	for _, j := range jobs {
+		g.Go(func() error {
+			safeEmit(Event{Kind: "piece_started", Language: j.lang, Variant: j.variant.Key})
+			res, err := comp.GenerateContent(gctx, composer.ContentInput{
+				Brief: c.brief, Plan: *c.plan, Language: j.lang, Variant: j.variant, Scenario: scenario,
+				Call: composer.CallInfo{CampaignID: &id},
+			}, func(text string) error {
+				safeEmit(Event{Kind: "delta", Language: j.lang, Variant: j.variant.Key, Text: text})
+				return nil
+			})
+			mu.Lock()
+			defer mu.Unlock()
+			now := s.now()
+			for _, ch := range c.plan.Channels {
+				k := Key{Channel: ch, Language: j.lang, Variant: j.variant.Key}
+				var setErr error
+				switch {
+				case err != nil && !composer.IsModelError(err):
+					setErr = c.FailPiece(k, composer.Problem{Code: "provider_unavailable", Message: err.Error()}, now)
+				case err != nil && len(res.Pieces) == 0:
+					setErr = c.FailPiece(k, composer.Problem{Code: modelCode(err), Message: err.Error()}, now)
+				default:
+					piece := pieceFor(res.Pieces, ch)
+					setErr = c.SetPiece(k, piece.Fields, piece.Problems, FromLLM, now)
+				}
+				if setErr != nil {
+					return setErr
+				}
+				p, _ := c.Piece(k)
+				if err := s.store.SavePiece(ctx, t, id, p); err != nil {
+					return err
+				}
+				emit(Event{Kind: "piece_done", Language: j.lang, Variant: j.variant.Key, Piece: &p})
+			}
+			return nil
+		})
+	}
+	if err := g.Wait(); err != nil {
+		return nil, err
+	}
+	// Status follows the pieces; save the campaign row once at the end.
+	fresh, err := s.store.Get(ctx, t, id)
+	if err != nil {
+		return nil, err
+	}
+	v := fresh.version
+	fresh.recompute()
+	fresh.touch(s.now())
+	if err := s.store.Save(ctx, t, fresh, v); err != nil {
+		return nil, err
+	}
+	s.audit.Record(ctx, t, a.UserID, "campaign.content_generated", "campaign", id.String(), map[string]any{"calls": len(jobs)})
+	return fresh, nil
+}
+
+func contains(only []Only, o Only) bool {
+	for _, x := range only {
+		if x == o {
+			return true
+		}
+	}
+	return false
+}
+
+func pieceFor(pieces []composer.Piece, channel string) composer.Piece {
+	for _, p := range pieces {
+		if p.Channel == channel {
+			return p
+		}
+	}
+	return composer.Piece{Channel: channel, Fields: map[string]string{}, Problems: []composer.Problem{{Code: composer.CodeEmpty, Message: "no content for " + channel}}}
+}
+
+func modelCode(err error) string {
+	switch {
+	case errors.Is(err, composer.ErrRefused):
+		return "model_refused"
+	case errors.Is(err, composer.ErrTruncated):
+		return "model_truncated"
+	}
+	return "content_invalid"
+}
+
+// UpdatePiece saves hand-edited content after checking it.
+func (s *Service) UpdatePiece(ctx context.Context, t tenant.ID, a Actor, id uuid.UUID, k Key, fields map[string]string, version int) (*Campaign, error) {
+	if err := a.require(access.WriteCampaigns); err != nil {
+		return nil, err
+	}
+	if !a.Membership.AllowsChannels([]string{k.Channel}) {
+		return nil, ErrNotAllowed
+	}
+	comp, err := s.composer(ctx)
+	if err != nil {
+		return nil, err
+	}
+	c, err := s.load(ctx, t, id, version)
+	if err != nil {
+		return nil, err
+	}
+	if err := c.SetPiece(k, fields, comp.CheckPiece(k.Channel, k.Language, fields), FromManual, s.now()); err != nil {
+		return nil, err
+	}
+	if err := s.store.Save(ctx, t, c, version); err != nil {
+		return nil, err
+	}
+	s.audit.Record(ctx, t, a.UserID, "campaign.piece_edited", "campaign", id.String(), map[string]any{"channel": k.Channel, "language": k.Language, "variant": k.Variant})
+	return c, nil
+}
+
+// Approve approves the current content.
+func (s *Service) Approve(ctx context.Context, t tenant.ID, a Actor, id uuid.UUID, version int) (*Campaign, error) {
+	if err := a.require(access.ApproveCampaign); err != nil {
+		return nil, err
+	}
+	c, err := s.load(ctx, t, id, version)
+	if err != nil {
+		return nil, err
+	}
+	if c.plan == nil || !a.Membership.AllowsChannels(c.plan.Channels) {
+		return nil, ErrNotAllowed
+	}
+	if err := c.Approve(a.UserID, s.now()); err != nil {
+		return nil, err
+	}
+	if err := s.store.Save(ctx, t, c, version); err != nil {
+		return nil, err
+	}
+	s.audit.Record(ctx, t, a.UserID, "campaign.approved", "campaign", id.String(), map[string]any{"content_hash": c.approval.ContentHash})
+	return c, nil
+}
+
+// Launch hands an approved campaign to the sender. The dispatch is idempotent by campaign id, so a
+// retry after a lost response creates nothing twice.
+func (s *Service) Launch(ctx context.Context, t tenant.ID, a Actor, id uuid.UUID, version int) (*Campaign, error) {
+	if err := a.require(access.LaunchCampaign); err != nil {
+		return nil, err
+	}
+	c, err := s.load(ctx, t, id, version)
+	if err != nil {
+		return nil, err
+	}
+	if c.plan == nil || !a.Membership.AllowsChannels(c.plan.Channels) {
+		return nil, ErrNotAllowed
+	}
+	if c.status != Approved {
+		return nil, &StatusError{Action: "launch", Status: c.status}
+	}
+	dispatchID, err := s.dispatcher.Dispatch(ctx, t, c)
+	if err != nil {
+		return nil, err
+	}
+	if err := c.Launch(dispatchID, s.now()); err != nil {
+		return nil, err
+	}
+	if err := s.store.Save(ctx, t, c, version); err != nil {
+		return nil, err
+	}
+	s.audit.Record(ctx, t, a.UserID, "campaign.launched", "campaign", id.String(), map[string]any{"dispatch_id": dispatchID})
+	return c, nil
+}
+
+// Cancel cancels a campaign that hasn't been launched.
+func (s *Service) Cancel(ctx context.Context, t tenant.ID, a Actor, id uuid.UUID, version int) (*Campaign, error) {
+	if err := a.require(access.WriteCampaigns); err != nil {
+		return nil, err
+	}
+	c, err := s.load(ctx, t, id, version)
+	if err != nil {
+		return nil, err
+	}
+	if err := c.Cancel(s.now()); err != nil {
+		return nil, err
+	}
+	if err := s.store.Save(ctx, t, c, version); err != nil {
+		return nil, err
+	}
+	s.audit.Record(ctx, t, a.UserID, "campaign.cancelled", "campaign", id.String(), nil)
+	return c, nil
+}
+
+func (s *Service) load(ctx context.Context, t tenant.ID, id uuid.UUID, version int) (*Campaign, error) {
+	c, err := s.store.Get(ctx, t, id)
+	if err != nil {
+		return nil, err
+	}
+	if c.version != version {
+		return nil, ErrVersion
+	}
+	return c, nil
+}
