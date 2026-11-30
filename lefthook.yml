@@ -1,0 +1,28 @@
+# Git hooks. Install with `make tools`.
+pre-commit:
+  parallel: true
+  jobs:
+    - name: gofmt
+      glob: "*.go"
+      exclude:
+        - "vendor/**"
+        - "internal/gen/**"
+      run: test -z "$(gofmt -l {staged_files})" || { gofmt -l {staged_files}; exit 1; }
+    - name: golangci-lint
+      glob: "*.go"
+      run: bin/golangci-lint run --new-from-rev=HEAD ./...
+    - name: vendor
+      glob: "{go.mod,go.sum}"
+      run: GOFLAGS= go mod vendor && git diff --exit-code -- vendor
+    - name: config-docs
+      glob: "{internal/**/config.go,internal/platform/config/*.go,docs/configuration.md,.env.example}"
+      run: GOFLAGS=-mod=vendor go run ./tools/configdocs -check
+    - name: web
+      root: web/
+      glob: "*.{ts,vue,json}"
+      run: test ! -f package.json || bun run lint
+
+commit-msg:
+  jobs:
+    - name: commitlint
+      run: bunx --bun commitlint --edit {1}

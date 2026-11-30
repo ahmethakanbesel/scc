@@ -1,14 +1,16 @@
 # Configuration
 
-Every service is configured through environment variables with defaults. Once the configuration structs
-exist, this file and `.env.example` are generated from them by `make config-docs`, so they can't drift
+Every service is configured through environment variables with defaults, declared as struct tags on
+each service's `Config` (`default`, `test`, `prod`, `required`, `desc`). `make config-docs` writes
+`.env.example` from those structs and fails when this file misses a variable, so the two can't drift
 from the code.
 
 ## How values are resolved
 
 1. Defaults in code.
 2. Defaults for the stage selected by `APP_ENV` (`dev`, `test`, `prod`).
-3. Environment variables override both.
+3. Environment variables override both. A variable set to an empty value stays empty, which switches
+   features such as `ANTHROPIC_BASE_URL` or `LLM_FALLBACKS` off.
 4. The result is checked. **prod refuses to start** if a value marked *required* is missing or a mock is
    configured.
 
@@ -150,6 +152,7 @@ In the tables below, **Default** is the `dev` value; the **Stage** column lists 
 | `INGEST_FUTURE_CLAMP` | `23h` | Timestamps further ahead are clamped to now |
 | `INGEST_MAX_EVENT_AGE` | `8760h` | Older events are dropped |
 | `INGEST_KEY_CACHE_TTL` | `60s` | How long a verified ingest key is cached |
+| `API_URL` | `http://api:8080` | Where ingest keys are verified |
 
 ## mockprovider
 
@@ -183,11 +186,13 @@ Tests that need a specific fault choose it with a request header instead of rely
 | `SIM_EVENTS_PER_SECOND` | `20` | |
 | `SIM_BATCH_INTERVAL` | `500ms` | The simulator sends its events in one batch per interval |
 | `SIM_OPTOUT_RATE` | `0.01` | |
+| `SIM_INGEST_KEYS` | empty | Ingest keys, one per tenant, comma-separated; empty uses the seeded dev keys |
 | `SEED_CUSTOMERS` | `5000` | `make benchmark` raises it to 1M |
 | `SEED_EVENTS_PER_CUSTOMER` | `20` | |
 | `SEED_TENANTS` | `2` | Tenants seeded in dev and test (`acme-moda`, `beta-market`), each with its own customers, campaigns and users |
 | `SEED_ADMIN_EMAIL` | `admin@example.com` | Seeded in dev and test only |
 | `SEED_ADMIN_PASSWORD` | `admin` | Seeded in dev and test only |
+| `SEED_API_DATABASE_URL` | `postgres://scc_owner:scc@postgres:5432/api?sslmode=disable` | Tenants and users are seeded as the table owner |
 | `API_UPSTREAM` | `api:8080` | Caddy |
 | `WEB_ADDR` | `:8080` | Caddy |
 

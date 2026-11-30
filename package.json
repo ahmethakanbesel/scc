@@ -1,0 +1,9 @@
+{
+  "name": "scc-repo-tools",
+  "private": true,
+  "description": "Repository tooling only (commit message checks). The app is in web/.",
+  "devDependencies": {
+    "@commitlint/cli": "21.3.0",
+    "@commitlint/config-conventional": "21.3.0"
+  }
+}
