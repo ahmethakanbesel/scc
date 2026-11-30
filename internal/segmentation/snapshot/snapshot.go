@@ -53,7 +53,7 @@ type State struct {
 
 // Start returns a new running snapshot.
 func Start(id uuid.UUID, ruleJSON, ruleHash string, asOf, now time.Time) *Snapshot {
-	return &Snapshot{id: id, rule: ruleJSON, ruleHash: ruleHash, asOf: asOf.UTC(), status: Running, updatedAt: now}
+	return &Snapshot{id: id, rule: ruleJSON, ruleHash: ruleHash, asOf: storedTime(asOf), status: Running, updatedAt: now}
 }
 
 // FromState rebuilds a snapshot from storage.
@@ -74,8 +74,12 @@ func (s *Snapshot) Status() Status { return s.status }
 
 // Matches reports whether a request for the same id asks for the same rule and time.
 func (s *Snapshot) Matches(ruleHash string, asOf time.Time) bool {
-	return s.ruleHash == ruleHash && s.asOf.Equal(asOf.UTC())
+	return s.ruleHash == ruleHash && s.asOf.Equal(storedTime(asOf))
 }
+
+// storedTime is a time at the precision ClickHouse keeps (milliseconds), so a repeated request matches
+// the stored snapshot.
+func storedTime(t time.Time) time.Time { return t.UTC().Truncate(time.Millisecond) }
 
 // NeedsBuild reports whether the snapshot must be built (again): it failed, or it has been running
 // longer than staleAfter (the process building it probably died).
