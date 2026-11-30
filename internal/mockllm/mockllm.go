@@ -1,9 +1,10 @@
-// Package mockllm wires the mockllm service.
+// Package mockllm imitates the Claude Messages API, streaming included, so the stack and the tests run
+// without an API key. Replies follow the prompt in use; scenarios produce invalid JSON, schema errors,
+// refusals and slow replies on demand.
 package mockllm
 
 import (
 	"context"
-	"net/http"
 
 	"github.com/ahmethakanbesel/smart-campaign-composer/internal/platform/httpx"
 	"github.com/ahmethakanbesel/smart-campaign-composer/internal/platform/run"
@@ -11,8 +12,8 @@ import (
 
 // New builds the service's components.
 func New(_ context.Context, cfg *Config, _ run.Env) ([]run.Component, error) {
-	mux := http.NewServeMux()
-	srv := httpx.NewServer(cfg.HTTPAddr, mux, cfg.Server)
+	srv := httpx.NewServer(cfg.HTTPAddr, NewServer(cfg).Handler(), cfg.Server)
+	srv.WriteTimeout = 0 // streams and the slow scenario outlive the default
 	return []run.Component{
 		func(ctx context.Context) error { return httpx.Serve(ctx, srv, cfg.ShutdownTimeout) },
 	}, nil
