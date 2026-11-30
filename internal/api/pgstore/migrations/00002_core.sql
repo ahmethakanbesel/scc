@@ -99,8 +99,7 @@ CREATE TABLE campaign_content (
   channel     text NOT NULL CHECK (channel IN ('sms', 'email')),
   language    text NOT NULL,
   variant     text NOT NULL,
-  subject     text NOT NULL DEFAULT '',
-  body        text NOT NULL DEFAULT '',
+  fields      jsonb NOT NULL DEFAULT '{}', -- sms: text; email: subject, preview, headline, body, button
   status      text NOT NULL DEFAULT 'pending' CHECK (status IN ('pending', 'generating', 'valid', 'invalid', 'failed')),
   source      text NOT NULL DEFAULT 'llm' CHECK (source IN ('llm', 'manual')),
   checks      jsonb NOT NULL DEFAULT '[]',
@@ -109,7 +108,7 @@ CREATE TABLE campaign_content (
   PRIMARY KEY (tenant_id, campaign_id, channel, language, variant),
   FOREIGN KEY (tenant_id, campaign_id) REFERENCES campaigns (tenant_id, id) ON DELETE CASCADE
 );
-GRANT UPDATE (subject, body, status, source, checks, updated_at, version) ON campaign_content TO scc_app;
+GRANT UPDATE (fields, status, source, checks, updated_at, version) ON campaign_content TO scc_app;
 
 -- Who approved which exact content.
 CREATE TABLE approvals (
