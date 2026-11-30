@@ -1,0 +1,457 @@
+# Decisions
+
+Important technical decisions, the alternatives we considered, and why we chose what we did.
+Each entry has the same shape: **Decision**, **Why**, **Alternatives**, **Consequences**.
+
+Index:
+
+1. [Go for the backend](#1-go-for-the-backend)
+2. [Three services plus mocks](#2-three-services-plus-mocks)
+3. [ClickHouse owns all customer data, Postgres owns campaigns and messages](#3-clickhouse-owns-all-customer-data-postgres-owns-campaigns-and-messages)
+4. [Segments are evaluated on demand](#4-segments-are-evaluated-on-demand)
+5. [Frozen segments are Roaring bitmaps; UUIDv7 everywhere else](#5-frozen-segments-are-roaring-bitmaps-uuidv7-everywhere-else)
+6. [A rule format, never LLM-written SQL](#6-a-rule-format-never-llm-written-sql)
+7. [LLM output: schema in the prompt, checked in Go](#7-llm-output-schema-in-the-prompt-checked-in-go)
+8. [Prompts are versioned files; every call is logged](#8-prompts-are-versioned-files-every-call-is-logged)
+9. [Our own LLM provider interface](#9-our-own-llm-provider-interface)
+10. [The brief becomes a whole campaign plan](#10-the-brief-becomes-a-whole-campaign-plan)
+11. [Personalization with a small part of Liquid](#11-personalization-with-a-small-part-of-liquid)
+12. [Freezing and fan-out: the sender pulls pages; idempotency instead of a distributed transaction](#12-freezing-and-fan-out-the-sender-pulls-pages-idempotency-instead-of-a-distributed-transaction)
+13. [No queue inside segmentation](#13-no-queue-inside-segmentation)
+14. [River behind our own job interface](#14-river-behind-our-own-job-interface)
+15. [Retries: error classes, backoff, Retry-After, two layers](#15-retries-error-classes-backoff-retry-after-two-layers)
+16. [Circuit breakers](#16-circuit-breakers)
+17. [Idempotency keys and optimistic locking](#17-idempotency-keys-and-optimistic-locking)
+18. [Rate limiting in Valkey](#18-rate-limiting-in-valkey)
+19. [Live updates with server-sent events](#19-live-updates-with-server-sent-events)
+20. [Quiet hours in the recipient's time zone](#20-quiet-hours-in-the-recipients-time-zone)
+21. [Session cookies and permission-based RBAC](#21-session-cookies-and-permission-based-rbac)
+22. [OpenAPI first, no HTTP framework](#22-openapi-first-no-http-framework)
+23. [Package layout: by domain concept, adapters at the edges](#23-package-layout-by-domain-concept-adapters-at-the-edges)
+24. [pgx without an ORM; goose migrations next to their store](#24-pgx-without-an-orm-goose-migrations-next-to-their-store)
+25. [Frontend: Vue, Nuxt UI, Bun](#25-frontend-vue-nuxt-ui-bun)
+26. [Images: distroless, Caddy, versioned by commit](#26-images-distroless-caddy-versioned-by-commit)
+27. [Configuration from environment variables with stage defaults](#27-configuration-from-environment-variables-with-stage-defaults)
+28. [No customer data is sent to the LLM](#28-no-customer-data-is-sent-to-the-llm)
+29. [Metrics exposed, not collected](#29-metrics-exposed-not-collected)
+30. [How SMS length is counted](#30-how-sms-length-is-counted)
+31. [Commit conventions](#31-commit-conventions)
+
+---
+
+## 1. Go for the backend
+
+**Decision.** The backend is written in Go 1.27.
+
+**Why.** The hard parts of this system are concurrent: workers, a shared rate limiter, retries,
+streaming LLM output and live updates. Go handles these with little ceremony, builds single static
+binaries that fit in distroless images, and has official SDKs for Claude and ClickHouse.
+
+**Alternatives.** PHP with Laravel (queues and Horizon out of the box, but long-running workers,
+streaming and a shared rate limiter take more effort).
+
+**Consequences.** One Go module for all services. Service boundaries are enforced by a lint rule
+rather than by separate modules (see 23).
+
+## 2. Three services plus mocks
+
+**Decision.** `api` (the only service the browser talks to), `sender` (dispatch, fan-out, delivery,
+tracking) and `segmentation` (customer data, event intake, segment queries). Supporting processes:
+`mockprovider`, `mockllm`, `simulator`, a one-shot `seed`, and `web` (Caddy serving the Vue app).
+
+**Why.**
+- **sender** behaves differently from the API: long-running workers, rate limits and retries, and it
+  scales with send volume. A failure there must not take the API down.
+- **segmentation** has its own data store and its own workload: analytical scans over many events
+  (see 3). It is a separate write path for events that grows with traffic, not with campaigns.
+- Everything else stays inside `api` as modules. More services would add network hops and contracts
+  without isolating anything.
+
+**Alternatives.** A modular monolith with one worker process (simpler, but customer analytics and
+campaign transactions would share one database). Finer splits (for example a separate ingestion
+service) were rejected as complexity without benefit at this size.
+
+**Consequences.** Services talk over HTTP using OpenAPI contracts. No message broker between services:
+durability comes from idempotent calls and retries owned by the caller (12, 13).
+
+## 3. ClickHouse owns all customer data, Postgres owns campaigns and messages
+
+**Decision.** Everything about customers lives in ClickHouse, owned by `segmentation`: profiles, events,
+the per-customer feature table and consent. `api` and `sender` each have their own Postgres database
+on one Postgres server.
+
+**Why.** Segmentation is analytical: scans and aggregations over events. ClickHouse is built for that,
+and it keeps segment queries away from the database that campaigns and message sending depend on.
+Campaigns and messages need transactions and row updates, which is Postgres's strength.
+
+**Alternatives.**
+- **Postgres only.** Simpler and enough for the seed size (a few thousand customers). We designed for the
+  scale the product runs at (millions of customers and many events per customer).
+- **Consent in Postgres.** Exact at send time, but it splits customer data across two stores and two
+  write paths.
+
+**Consequences.**
+- **Consent is eventually consistent.** A consent change takes effect once stored in ClickHouse, not in
+  the same transaction. We check consent when members are read and again for messages that waited longer
+  than `CONSENT_RECHECK_AFTER` (quiet hours can hold messages for hours).
+- Contact details are copied into the sender's message rows, so message history keeps the address a
+  message actually went to.
+- One more stateful service to run, seed and test.
+
+## 4. Segments are evaluated on demand
+
+**Decision.** A segment is never stored as a list of members until a send starts. Only the rule is
+stored. The reach preview runs a live query; the member list is frozen once when sending starts.
+
+**Why.** Every campaign starts from a new brief, so every rule is new. A periodic refresh can't
+precompute a segment nobody has written yet, so the first preview would be a live query anyway.
+Refreshes also make counts stale.
+
+**Protections against heavy queries:**
+- Queries read the **per-customer feature table** (one row per customer), not raw events, so their cost
+  grows with customers, not events.
+- The feature table only holds values that don't go stale with time (`last_cart_add_at`, not
+  `orders_30d`). Windows such as "last 30 days" are applied at query time. No refresh job is needed.
+- A read-only ClickHouse user with per-query limits (`max_execution_time`, `max_rows_to_read`,
+  `max_memory_usage`), a limit on concurrent previews, and a short cache by rule hash.
+
+**Alternatives.** Periodic refresh (rejected: doesn't serve new rules, adds staleness). A hybrid with
+saved segments refreshed periodically (future work, useful for recurring campaigns).
+
+**Consequences.** Rule fields are limited to what the feature table holds; the same list is the allowed
+field list for the LLM. If preview p95 goes above about 1 second, saved segments and precomputation are
+the next step.
+
+## 5. Frozen segments are Roaring bitmaps; UUIDv7 everywhere else
+
+**Decision.** A frozen segment is stored in ClickHouse as a Roaring bitmap of customer ids
+(`groupBitmapState`), read in pages with `bitmapSubsetLimit`. Customer ids are therefore numeric
+(`UInt64`) and come from the data source (in real life the client's customer id; here the seed and the
+simulator). Every id we create ourselves is a **UUIDv7**, generated in Go.
+
+**Why.** Bitmaps are compact, and paging and set operations on them are cheap. They only hold integers.
+UUIDv7 ids sort roughly by creation time, which keeps index inserts local, and generating them in Go
+gives us an id before inserting (needed for idempotency keys and job payloads).
+
+**Alternatives.** A sorted `(snapshot_id, customer_id)` table with UUID customer ids (simpler, larger).
+Hashing UUIDs to 64-bit numbers (collision risk).
+
+**Consequences.** The event intake API requires a numeric `customer_id`. A UUIDv7 reveals when it was
+created; acceptable for our ids.
+
+## 6. A rule format, never LLM-written SQL
+
+**Decision.** Claude produces a JSON rule tree (`and`/`or`/`not` groups, conditions on catalog fields).
+The rule is checked against the catalog and compiled to **parameterized** ClickHouse SQL by the storage
+adapter. See [docs/segment-rules.md](docs/segment-rules.md).
+
+**Why.** The case forbids running LLM output as SQL. A small rule format is easy to check, easy for the
+LLM to get right, readable in the UI, and editable by hand.
+
+**Alternatives.** Letting the LLM write SQL and checking it with a parser (hard to make safe, impossible
+to edit for marketers).
+
+**Consequences.** Column names come only from the catalog, operators map to fixed SQL patterns, and
+values are always query parameters. Common marketing ideas (an abandoned cart) become calculated fields
+(`cart_open`) instead of field-to-field comparisons. The compiler lives in the ClickHouse adapter, since
+SQL is a storage detail.
+
+## 7. LLM output: schema in the prompt, checked in Go
+
+**Decision.** We don't use Claude's structured outputs. The prompt contains our JSON Schema; the reply
+is checked in Go: extract, parse, JSON Schema (`santhosh-tekuri/jsonschema`), decode, domain checks.
+Failures are sent back to Claude with their JSON paths, up to `LLM_VALIDATION_MAX_RETRIES` times.
+
+**Why.** It works with any LLM provider, keeps the full JSON Schema available (recursion, numeric and
+length limits), and keeps the mock simple. Checking stays in our code either way, because no schema can
+check meaning (a schedule in the past, permissions, a segment that matches nobody).
+
+**Alternatives.** Structured outputs (`output_config.format`): constrained decoding guarantees the
+shape, but ties us to one provider and doesn't support recursive schemas or numeric/length limits.
+
+**Consequences.** More invalid replies are possible than with constrained decoding. We measure the
+valid-output rate per prompt (`scc_llm_requests_total{outcome}`, the evaluation set) and can revisit.
+
+## 8. Prompts are versioned files; every call is logged
+
+**Decision.** Prompts live in `prompts/<id>/v<n>/` and are built into the binary. The plan schema is
+generated from the catalog at startup. Every LLM call is written to `llm_calls`: prompt id, version and
+template hash, schema hash, model, effort, input variables, raw and parsed output, check result, retry
+count, tokens, latency, campaign id.
+
+**Why.** A prompt, its schema and its checks change together, like code. The log makes results
+reproducible and explains why a campaign targeted whom it did. CI fails if a template's hash changes
+without a version bump.
+
+**Alternatives.** Prompts in the database (useful when non-engineers edit them at runtime; needs an
+editor, history and audit we don't need).
+
+**Consequences.** The marketer's brief is never put in the system prompt; it goes in the user message
+inside tags and is treated as data. The system prompt stays the same between calls so it can be cached.
+
+## 9. Our own LLM provider interface
+
+**Decision.** The composer depends on a small `LLM` interface (generate, stream). The Anthropic adapter
+uses the official Go SDK. The mock LLM imitates the Messages API, so it is reached through the same
+adapter with `ANTHROPIC_BASE_URL`. A recording wrapper writes `llm_calls` and metrics for any provider.
+
+**Why.** Anthropic's OpenAI-compatible endpoint is meant for trying Claude out and doesn't expose all
+features. Our own interface keeps provider-specific features (caching, effort, refusals) inside the
+adapter and makes switching providers a new adapter.
+
+**Consequences.** The SDK handles network-level retries; our composer loop only retries invalid output
+(see 15).
+
+## 10. The brief becomes a whole campaign plan
+
+**Decision.** Claude extracts one plan from the brief: segment, channels, schedule, variants, tone and
+campaign variables. The marketer sees and edits every field.
+
+**Why.** It matches the product idea (the marketer says what they want, Claude proposes, a human
+decides) and gives one consistent flow.
+
+**Consequences.** Claude is given the current time and time zone. A brief without A/B wording gets one
+variant. `assumptions` and `unsupported` are always shown.
+
+## 11. Personalization with a small part of Liquid
+
+**Decision.** `{{ variable }}` and `{{ variable | default: "…" }}`, variables from the catalog only,
+no loops or conditions. Implemented once in `internal/personalize` and used by `api` (length checks) and
+`sender` (rendering).
+
+**Why.** Liquid is the de facto standard in marketing tools. Loops and conditions would make message
+length unpredictable and add risk.
+
+**Consequences.** Every variable has a maximum length; longer values are cut at a word boundary. Length
+limits are checked with every variable at its maximum.
+
+## 12. Freezing and fan-out: the sender pulls pages; idempotency instead of a distributed transaction
+
+**Decision.** When a send starts, the sender asks segmentation to freeze the segment (idempotent by
+campaign id, with a fixed `as_of`). It then reads members page by page, ordered by customer id, and in
+one Postgres transaction per page inserts message rows (`ON CONFLICT DO NOTHING` on
+`(campaign, customer, channel)`), enqueues jobs, and saves its cursor.
+
+**Why.** Freezing and fan-out cross two services, so they can't be one transaction. Idempotency makes
+every step safe to repeat: a crash means re-reading the same page, and the unique key turns repeats into
+no-ops. Pulling lets the sender control the pace (pausing is free) and keeps segmentation unaware of
+sending.
+
+**Alternatives.** Segmentation pushing members to a queue (needs back-pressure and delivery state in the
+wrong service). A distributed transaction (complex, fragile).
+
+**Consequences.** Content is filled in at fan-out and stored, so retries send identical text. Paging runs
+alongside sending; workers start with the first page.
+
+## 13. No queue inside segmentation
+
+**Decision.** Freezing a segment is one `INSERT … SELECT` that ClickHouse runs. Segmentation runs it in a
+tracked goroutine and records a status row. The **sender's River job** owns the work: it polls the
+status with backoff and requests the snapshot again if it is missing or stuck.
+
+**Why.** A queue in segmentation (Redis-based) could lose jobs and would protect nothing. The caller that
+already holds the work durably retries, and the work is idempotent (`as_of` is fixed, so a re-run gives
+the same members).
+
+**Consequences.** Valkey holds nothing we can't afford to lose: rate limiter state, live-update
+messages, preview cache.
+
+## 14. River behind our own job interface
+
+**Decision.** The sender uses River (a Postgres-backed job queue) through a narrow interface in
+`internal/platform/jobs`: enqueue inside a transaction, typed handlers, snooze, retry options, periodic
+jobs.
+
+**Why.** River creates jobs in the same transaction as message rows, so we need no separate outbox. The
+interface keeps River replaceable by our own `SELECT … FOR UPDATE SKIP LOCKED` queue if time allows.
+
+**Consequences.** One shared contract test suite runs against every implementation. River is pre-1.0, so
+its version is pinned exactly.
+
+## 15. Retries: error classes, backoff, Retry-After, two layers
+
+**Decision.**
+- Errors are classified as **temporary** (408, 429, 5xx, timeouts, connection errors), **permanent for
+  one recipient** (invalid number, rejected mailbox) or **systemic** (401/403, invalid sender account).
+  Only temporary errors are retried.
+- Delays are exponential with full random spread and a cap. `Retry-After` (seconds or HTTP date) is
+  honoured up to `RETRY_AFTER_MAX`.
+- **Two layers, never stacked:** short retries inside one call between our services use `avast/retry-go`;
+  message sending is retried at the job level in River, so retries survive restarts and respect rate
+  limits and quiet hours.
+- Waiting for a 429, quiet hours or an open breaker does **not** use up attempts. A total deadline per
+  message (`SEND_DEADLINE`) bounds it instead.
+- All limits are configurable through environment variables.
+
+**Why.** Retrying permanent errors wastes capacity; retrying systemic ones fails thousands of messages
+one by one. Random spread avoids every failed message retrying at the same moment.
+
+**Consequences.** The Anthropic SDK retries network errors and 429/5xx itself; our composer only retries
+invalid output.
+
+## 16. Circuit breakers
+
+**Decision.** `sony/gobreaker` per provider and channel, and one for the Claude API. A breaker opens on
+consecutive failures or a high failure rate and lets a few test requests through before closing.
+
+**Why.** When the provider is down, hammering it helps nobody. While a breaker is open, jobs are
+postponed without using up attempts. When the LLM breaker is open, the composer fails fast and the
+marketer can write content by hand.
+
+**Consequences.** A 401/403 pauses the campaign and raises an alert; a breaker can't fix credentials.
+Breaker state is per process (shared state in Valkey would be overkill here) and shown on the dashboard.
+
+## 17. Idempotency keys and optimistic locking
+
+**Decision.**
+
+| Where | Key |
+|---|---|
+| UI → api actions that change state | `Idempotency-Key` header; request hash and response kept for `IDEMPOTENCY_TTL`; same key with a different body → 422 |
+| api → sender, create a dispatch | campaign id |
+| sender → segmentation, freeze a segment | campaign id and `as_of` |
+| sender → provider | message id and generation |
+| provider → sender callbacks | provider event id |
+| event intake | client `event_id` |
+
+Entities that people edit concurrently (campaigns, dispatches, settings, users and roles) have a
+`version` column and conditional updates; a conflict returns 409. Message rows use state-conditional
+updates instead.
+
+**Why.** Idempotency keys make retries and double clicks return the same response. Optimistic locking
+catches simultaneous edits without holding locks.
+
+**Consequences.** A clearly rejected message gets a new key generation on manual retry, because providers
+replay the stored response for a known key. An unknown outcome (timeout) keeps the same key.
+
+## 18. Rate limiting in Valkey
+
+**Decision.** A GCRA limiter (`go-redis/redis_rate`) in Valkey, one bucket per channel, shared by all
+sender workers. Valkey instead of Redis.
+
+**Why.** The 100 messages/second limit must hold across processes. Valkey is a BSD-licensed drop-in
+replacement; `go-redis` works with both.
+
+## 19. Live updates with server-sent events
+
+**Decision.** Server-sent events from `api` to the browser, fed by Valkey pub/sub from the sender.
+
+**Why.** Updates only flow one way, server-sent events reconnect on their own, and they pass through
+Caddy without special settings. WebSockets would add complexity for no gain.
+
+## 20. Quiet hours in the recipient's time zone
+
+**Decision.** Quiet hours are set per channel and applied in each recipient's time zone (system time zone
+as fallback). Messages inside the window are postponed to its end, not dropped.
+
+**Why.** A 21:00 SMS cutoff only makes sense in local time. Postponing keeps the campaign complete.
+
+**Consequences.** Customers have a `timezone` field. Released messages still respect the rate limit, and
+consent is checked again for messages that waited long.
+
+## 21. Session cookies and permission-based RBAC
+
+**Decision.** Session cookies (httpOnly, SameSite) with argon2id password hashes. Permissions are the
+unit of control; roles are bundles of permissions; channel permissions are set per user. No second-person
+approval.
+
+**Why.** A browser app doesn't need JWTs. Permissions make roles changeable without code changes.
+
+**Alternatives.** Requiring a second person to approve (dropped for time; easy to add on top of RBAC).
+
+## 22. OpenAPI first, no HTTP framework
+
+**Decision.** Contracts are written in OpenAPI (`contracts/`). `oapi-codegen` generates strict servers on
+`net/http` and Go clients for calls between services. `@hey-api/openapi-ts` generates the TypeScript
+client and TanStack Query hooks. Incoming requests are checked against the spec by
+`oapi-codegen/nethttp-middleware`. No HTTP framework.
+
+**Why.** The contracts are the interfaces between services and the frontend; generating both sides keeps
+them in sync. Go's standard router is enough, and our few middlewares are small functions.
+
+## 23. Package layout: by domain concept, adapters at the edges
+
+**Decision.** Each service is split into packages by domain concept (`campaign`, `rule`, `snapshot`,
+`message`…), each holding the domain types, their behaviour and their use cases. Adapters (`pgstore`,
+`chstore`, `httpapi`, clients) sit at the edges. depguard enforces the direction of dependencies.
+
+**Why.** This follows the Google and Uber Go style guides: packages named for what they provide (no
+`util`, `common`, `models`, `service`), no stutter, interfaces defined by the consumer, concrete types
+returned, errors handled once. Layers stay separate because of dependency direction, not because of
+folder names.
+
+**Rich domain model.** Aggregates keep their fields unexported and enforce their rules in methods
+(`Campaign.Approve`, `Message.RecordAttempt`, `Snapshot.MarkReady`). Storage loads and saves them through
+an exported `State` struct. Plain value types keep exported fields.
+
+**Consequences.** Domain packages can't import `pgx`, `clickhouse-go`, `net/http` or generated code.
+`api`, `sender` and `segmentation` can't import each other.
+
+## 24. pgx without an ORM; goose migrations next to their store
+
+**Decision.** pgx v5 with hand-written SQL in the store packages (`pgx.CollectRows`,
+`RowToStructByName`). goose migrations live next to the store that owns the schema, built into the
+binary, and run by each binary's `migrate` command once before the service starts.
+
+**Why.** Plain SQL is easy to review. goose keeps up and down in one file, supports Postgres and
+ClickHouse, and has no "dirty" state to clear by hand (unlike golang-migrate).
+
+## 25. Frontend: Vue, Nuxt UI, Bun
+
+**Decision.** Vue 3 with TypeScript and Vite, Nuxt UI 4 (used without Nuxt), TanStack Vue Query, Pinia,
+ECharts for charts. Bun installs packages, runs scripts and builds.
+
+**Why.** Nuxt UI ships dashboard layout components and a TipTap-based editor, two things we need.
+PrimeVue has richer data tables but neither of those. Bun is faster for installs and scripts.
+
+## 26. Images: distroless, Caddy, versioned by commit
+
+**Decision.** Multi-stage builds; every image ends on `gcr.io/distroless/static-debian13:nonroot`.
+Caddy serves the frontend and forwards `/api`. Binaries and images are versioned by the git commit
+(`-ldflags`, image tags), shown in `/version`, the `scc_build_info` metric and the startup log.
+
+**Why.** Distroless images have no shell or package manager, so the attack surface is minimal. Caddy is
+a single Go binary, passes server-sent events through without tuning, and reads environment variables
+in its config; nginx can't run distroless and needs SSE tuning.
+
+**Consequences.** Health checks run through a `healthcheck` command in each binary, since there's no
+shell. The web container has no Compose health check.
+
+## 27. Configuration from environment variables with stage defaults
+
+**Decision.** `APP_ENV` (`dev`, `test`, `prod`) selects stage defaults; environment variables override
+them; the result is checked. prod refuses to start with mocks configured or required secrets missing.
+Business settings that admins change at runtime (languages, quiet hours) live in the database instead.
+See [docs/configuration.md](docs/configuration.md).
+
+## 28. No customer data is sent to the LLM
+
+**Decision.** Prompts contain the brief, the catalog, the plan and placeholder names, never customer data.
+Personalization is filled in by the sender after generation. depguard stops the composer from importing
+anything that carries customer data.
+
+**Why.** Customer data has no place in content generation, and sending it abroad is restricted by data
+protection law (KVKK in Turkey).
+
+**Consequences.** The marketer's free-text brief could still contain personal data. A check before LLM
+calls is future work. `llm_calls` stores the brief in our database, with a retention period; the brief is
+never written to logs.
+
+## 29. Metrics exposed, not collected
+
+**Decision.** Every service exposes Prometheus metrics on its admin port. Prometheus and Grafana are not
+part of the Compose setup. See [docs/observability.md](docs/observability.md).
+
+## 30. How SMS length is counted
+
+**Decision.** SMS text must be at most 160 characters, counted as Unicode characters after filling in
+every variable at its maximum length, including the opt-out text added automatically. SMS segment
+encoding (GSM-7, UCS-2) is not modelled.
+
+**Why.** The case defines the limit as 160 characters. Counting at maximum length guarantees no recipient
+goes over.
+
+## 31. Commit conventions
+
+**Decision.** Conventional Commits without a scope (`feat: …`, `fix: …`). No co-author lines and no
+session links. Enforced by commitlint and a lefthook `commit-msg` hook.
