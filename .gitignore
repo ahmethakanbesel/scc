@@ -1,0 +1,29 @@
+# Case material (contains personal information, not part of the deliverable)
+case.txt
+
+# Environment and secrets
+.env
+.env.*
+!.env.example
+
+# Go
+/bin/
+/dist/
+*.test
+*.out
+coverage.*
+
+# Frontend
+node_modules/
+web/dist/
+web/test-results/
+web/playwright-report/
+
+# Editors and OS
+.idea/
+.vscode/
+*.swp
+.DS_Store
+
+# Claude Code local settings
+.claude/settings.local.json
