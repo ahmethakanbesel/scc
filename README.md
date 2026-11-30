@@ -59,7 +59,7 @@ Details: [docs/architecture.md](docs/architecture.md). Reasons for every choice:
 | Area | Choice |
 |---|---|
 | Backend | Go 1.27, `net/http`, oapi-codegen (strict server), pgx, clickhouse-go, River, goose |
-| LLM | Claude (`anthropic-sdk-go/v2`), behind our own provider interface |
+| LLM | Claude Sonnet 5.5 (`anthropic-sdk-go/v2`), behind our own provider interface |
 | Data | PostgreSQL 18, ClickHouse 26.8, Valkey 9.2 |
 | Frontend | Vue 3, TypeScript, Vite, Nuxt UI 4, TanStack Vue Query, Pinia, ECharts, Bun |
 | Delivery | Distroless images, Caddy, GitHub Actions, golangci-lint, lefthook, commitlint |

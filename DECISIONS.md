@@ -39,6 +39,7 @@ Index:
 32. [Tenant-ready: shared tables, tenant in the URL, Postgres row-level security](#32-tenant-ready-shared-tables-tenant-in-the-url-postgres-row-level-security)
 33. [Internationalized frontend; the API speaks in codes](#33-internationalized-frontend-the-api-speaks-in-codes)
 34. [Incoming endpoints: authenticated, bounded, idempotent](#34-incoming-endpoints-authenticated-bounded-idempotent)
+35. [Claude Sonnet 5.5 for both calls, set per call](#35-claude-sonnet-55-for-both-calls-set-per-call)
 
 ---
 
@@ -623,3 +624,38 @@ authenticated, bounded in size and rate, safe to repeat, and clear about what wa
 tenant. Tests cover a bad signature, an old signature, a repeated callback, an oversized and a
 decompression-bomb body, a partly invalid batch, a clamped timestamp, a retried request with the same
 `Idempotency-Key`, and out-of-order statuses.
+
+## 35. Claude Sonnet 5.5 for both calls, set per call
+
+**Decision.** Plan extraction and content generation both use `claude-sonnet-5-5`, plan at effort
+`medium`, content at effort `low`. Model and effort are separate settings per call
+(`LLM_MODEL_PLAN`, `LLM_MODEL_CONTENT`, `LLM_EFFORT_PLAN`, `LLM_EFFORT_CONTENT`). Every request opts
+into the server-side refusal fallback (`fallbacks: "default"`, beta `server-side-fallback-2026-07-01`).
+
+**Why.** A small benchmark on 2026-11-30 ran the same two tasks once on each model: the Turkish example
+brief plus "try two versions" turned into a plan (effort `medium`), and a Turkish urgency SMS that had to
+fit 125 characters with placeholders at their maximum length (effort `low`). Outputs were checked
+automatically: right segment conditions, channels, two variants adding to 100, discount, no schedule;
+length, placeholders, no suffix after a placeholder.
+
+| Model | Plan | Content | Checks passed |
+|---|---|---|---|
+| Opus 5.5 | 9.3 s, $0.024 | 3.6 s, $0.008 | 7/7, 5/5 |
+| Sonnet 5.5 | 4.7 s, $0.008 | 3.0 s, $0.005 | 7/7, 5/5 |
+| Haiku 5.5 | 6.4 s, $0.001 | 2.3 s, $0.0003 | 7/7, 5/5 |
+
+All three passed. Sonnet was the fastest on the plan, which the marketer waits for, and cost a third
+of Opus there. Haiku was far cheaper, but one run per task is too little evidence to trust it with
+segment extraction. Content runs once per channel × language × variant, so it gets the lower effort.
+
+**Alternatives.** Opus 5.5 (no better on these tasks, about twice as slow on the plan and two to three
+times the cost). Haiku 5.5 (cheapest; worth trying for content once the evaluation set covers it).
+One model setting for both calls (simpler, but would make a content-only switch to Haiku a code
+change).
+
+**Consequences.** The benchmark is one run per model and task, so it shows that Sonnet is good enough,
+not that it is best. `make eval` decides future changes: a model or effort change is accepted only when
+the valid-output rate and plan match don't drop. `llm_calls.model` records the model that answered, so
+fallbacks show up. The fallback only covers some refusal categories; other refusals still reach the
+composer, which reports them (docs/llm.md).
+

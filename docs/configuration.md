@@ -81,9 +81,11 @@ In the tables below, **Default** is the `dev` value; the **Stage** column lists 
 | `LLM_PROVIDER` | `anthropic` | | Room for other providers |
 | `ANTHROPIC_API_KEY` | empty | prod **required** | Read from `.env` |
 | `ANTHROPIC_BASE_URL` | `http://mockllm:8080` | prod empty; a mock URL is refused | Leave empty in dev to use the real Claude |
-| `LLM_MODEL` | `claude-opus-5-5` | | |
-| `LLM_EFFORT_PLAN` | `medium` | | |
-| `LLM_EFFORT_CONTENT` | `medium` | | |
+| `LLM_MODEL_PLAN` | `claude-sonnet-5-5` | | Model for plan extraction (DECISIONS.md, 35) |
+| `LLM_MODEL_CONTENT` | `claude-sonnet-5-5` | | Model for content generation |
+| `LLM_EFFORT_PLAN` | `medium` | | `low`, `medium`, `high` |
+| `LLM_EFFORT_CONTENT` | `low` | | `low`, `medium`, `high` |
+| `LLM_FALLBACKS` | `default` | | Server-side refusal fallback; empty turns it off |
 | `LLM_MAX_TOKENS` | `16000` | | |
 | `LLM_TIMEOUT` | `120s` | test `5s` | |
 | `LLM_SDK_MAX_RETRIES` | `2` | test `0` | SDK retries (network, 429, 5xx) |

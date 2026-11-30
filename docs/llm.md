@@ -13,6 +13,25 @@ decides.
 
 Content calls run in parallel up to `LLM_MAX_CONCURRENCY`.
 
+## Model
+
+Each call has its own model and effort setting, so either can change without touching the other
+(DECISIONS.md, 35):
+
+| Call | Model | Effort | Settings |
+|---|---|---|---|
+| Plan extraction | `claude-sonnet-5-5` | `medium` | `LLM_MODEL_PLAN`, `LLM_EFFORT_PLAN` |
+| Content generation | `claude-sonnet-5-5` | `low` | `LLM_MODEL_CONTENT`, `LLM_EFFORT_CONTENT` |
+
+Requests opt into the server-side refusal fallback: `fallbacks: "default"` with the beta header
+`server-side-fallback-2026-07-01` (`LLM_FALLBACKS`). When Sonnet 5.5's safety classifiers decline a
+request in a category that has a fallback, the API re-runs it on the model Anthropic recommends and
+returns that answer. Other categories still end in `stop_reason: "refusal"`. The adapter sends both
+fields; the mock LLM ignores them.
+
+`make eval` decides the final choice of model and effort: a model change is accepted only when the
+evaluation set's valid-output rate and plan match don't drop.
+
 ## Prompts
 
 ```
@@ -113,6 +132,8 @@ reply ──► extract ──► parse ──► JSON Schema ──► decode �
      suffix attached to a placeholder (see below).
 6. **Retry:** a follow-up user message lists the errors with their paths and asks for a corrected reply.
 7. **Stop reasons:** `refusal` and `max_tokens` are checked before parsing and reported separately.
+   A `refusal` that reaches us means the fallback model declined too (or the category has no
+   fallback); it isn't retried, and the marketer is asked to rephrase the brief or write by hand.
 
 Network errors, 429 and 5xx responses are retried by the Anthropic SDK (`LLM_SDK_MAX_RETRIES`). Our loop
 only retries invalid output. A circuit breaker on the LLM makes the composer fail fast when the API is
@@ -146,7 +167,7 @@ type LLM interface {
 |---|---|
 | `id` (UUIDv7), `campaign_id`, `created_at` | |
 | `prompt_id`, `prompt_version`, `template_hash`, `schema_hash` | Which exact text and schema produced this result |
-| `provider`, `model`, `effort`, `max_tokens` | Reproducibility |
+| `provider`, `model`, `effort`, `max_tokens` | Reproducibility. `model` is the model that answered (from the response), so a fallback is visible |
 | `input_vars` (JSONB) | Rebuild the full prompt from template + inputs |
 | `raw_output`, `parsed_output` | Debugging |
 | `stop_reason`, `outcome`, `validation_errors`, `attempt` | How reliable each prompt is |
@@ -171,7 +192,7 @@ embedded scenarios:
 | `valid` | A correct plan or content, built from the request |
 | `invalid_json` | Tests extraction and retry |
 | `schema_error` | Tests JSON Schema errors and the retry message |
-| `refusal` | Tests the refusal stop reason |
+| `refusal` | Tests the refusal stop reason (as if the fallback declined too) |
 | `slow` | Tests timeouts and the circuit breaker |
 
 The default comes from `MOCKLLM_DEFAULT_SCENARIO`; tests choose one with a request header. Streaming speed
