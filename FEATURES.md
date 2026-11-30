@@ -171,20 +171,22 @@ provider and shows delivery status live.
 - [ ] Each message has a maximum number of attempts and a total deadline. After that it is marked `dead`.
 - [ ] A running send can be paused, resumed and cancelled.
 - [ ] No message is ever sent twice to the same customer on the same channel for the same campaign.
+- [ ] A message that is not sent on purpose is `skipped` with a reason: `no_consent`, `missing_contact`,
+      `invalid_contact` or `suppressed`.
 
 ## F10. Tracking and live dashboard
 
 - [ ] The mock provider reports delivery status (delivered, failed) and simulated opens and clicks back to
       the sender. Repeated callbacks are ignored.
 - [ ] The campaign dashboard updates live over server-sent events: queued, sent, delivered, retrying,
-      failed, dead, opened, clicked; broken down by channel, variant and language; with send speed and
-      progress.
+      failed, dead, opened, clicked, skipped (by reason); broken down by channel, variant and language;
+      with send speed and progress.
 - [ ] The campaign list shows every campaign with its status and key numbers.
 - [ ] Circuit breaker state is shown ("SMS provider unavailable, sending paused").
 
 ## F11. Failed recipients
 
-- [ ] After a send, failed and dead messages are listed with their failure reasons.
+- [ ] After a send, failed, dead and skipped messages are listed with their failure or skip reasons.
 - [ ] The marketer can retry selected messages (permission `campaign.retry`). By default only reasons
       worth retrying are selected.
 - [ ] A manual retry runs consent, quiet hours and rate limits again. A clearly rejected message gets a new

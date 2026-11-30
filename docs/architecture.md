@@ -163,7 +163,7 @@ stateDiagram-v2
     retrying --> sending
     sending --> failed: permanent for this recipient
     retrying --> dead: attempts or deadline used up
-    queued --> skipped: no consent
+    queued --> skipped: no consent, missing or invalid contact, suppressed
     queued --> cancelled
     sent --> delivered: callback
     sent --> undelivered: callback
@@ -320,7 +320,7 @@ Every tenant-owned table starts with `tenant_id` (first column of its primary ke
 | Table | Notes |
 |---|---|
 | `dispatches` | Frozen campaign copy, schedule, status, fan-out cursor, snapshot id, `version` |
-| `messages` | Unique `(dispatch_id, customer_id, channel)`; rendered content, contact, variant, language, status, attempts, generation |
+| `messages` | Unique `(tenant_id, dispatch_id, customer_id, channel)`; rendered content, contact, variant, language, status, skip reason, attempts, generation |
 | `message_attempts` | One row per provider call: code, error class, duration |
 | `provider_events` | Callbacks, unique provider event id |
 | `suppressions` | `(tenant_id, customer_id, channel)`: opt-outs from unsubscribe links and SMS keywords, checked before every provider call |
