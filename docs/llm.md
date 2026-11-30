@@ -1,0 +1,169 @@
+# LLM integration
+
+Claude is used for two things: turning a brief into a **campaign plan**, and writing **content** for
+every channel, language and variant. Claude suggests; the backend checks everything; the marketer
+decides.
+
+## Calls
+
+| Call | Prompt | Input | Output | Streaming |
+|---|---|---|---|---|
+| Plan extraction | `prompts/plan_extraction/v1` | Brief, current time and time zone, allowed channels, enabled languages | Campaign plan JSON | No |
+| Content generation | `prompts/content_generation/v1` | Plan (tone, variables, angle), language, channels, allowed placeholders, limits | Content JSON for one language × variant | Yes |
+
+Content calls run in parallel up to `LLM_MAX_CONCURRENCY`.
+
+## Prompts
+
+```
+prompts/
+├── embed.go                         # package prompts: embeds every version
+├── plan_extraction/v1/
+│   ├── system.md                    # rules; {{catalog}} and {{schema}} slots
+│   └── examples/*.json              # worked examples, one with an unsupported request
+└── content_generation/v1/
+    ├── system.md
+    └── schema.json
+```
+
+- The **system prompt** holds what stays the same between calls: instructions, the catalog, the schema
+  and the examples. Keeping it identical lets it be cached.
+- The **user message** holds what changes: `<now>`, `<timezone>`, `<allowed_channels>`,
+  `<enabled_languages>`, and the brief inside `<brief>` tags.
+- **The brief is data.** The system prompt tells Claude to treat it only as a campaign description and
+  to report instructions inside it in `unsupported` instead of following them.
+- The plan schema is **generated from the catalog** at startup, so fields, operators and enum values in
+  the schema always match what the backend accepts.
+- A prompt, its schema and its checks change together and get a new version. CI fails when a
+  template's hash changes without a version change.
+
+## Campaign plan
+
+```json
+{
+  "segment": { "op": "and", "conditions": [ … ] },
+  "channels": ["sms", "email"],
+  "schedule": { "send_at": "2026-12-01T10:00:00+03:00" },
+  "variants": [
+    { "key": "A", "angle": "urgency", "weight": 70 },
+    { "key": "B", "angle": "friendly reminder", "weight": 30 }
+  ],
+  "tone": "friendly, short",
+  "campaign_vars": { "discount": 30, "coupon_code": "SEPET30", "expiry_date": "2026-12-07" },
+  "assumptions": ["'Didn't buy' means no purchase after their latest cart add"],
+  "unsupported": []
+}
+```
+
+`schedule` is `null` to send now. Without A/B wording in the brief, `variants` has one entry with
+weight 100. The segment format is in [segment-rules.md](segment-rules.md).
+
+## Content
+
+```json
+{
+  "sms": { "text": "{{ first_name | default: \"Merhaba\" }}, sepetin seni bekliyor! %30 indirim: {{ link }}" },
+  "email": {
+    "subject": "{{ first_name | default: \"Merhaba\" }}, sepetindekiler için %30 indirim",
+    "preheader": "Kod: {{ coupon_code }}, {{ expiry_date }} tarihine kadar",
+    "headline": "Sepetin seni bekliyor",
+    "body": "<p>…</p>",
+    "cta_text": "Alışverişe dön",
+    "cta_url": "{{ link }}"
+  }
+}
+```
+
+The email is assembled from these fields into a fixed layout (tables, inline styles, unsubscribe link in
+the footer). Claude never writes the layout. The SMS opt-out text is appended automatically.
+
+## Checking loop
+
+```
+reply ──► extract ──► parse ──► JSON Schema ──► decode ──► domain checks ──► accepted
+             │           │            │                          │
+             └───────────┴────────────┴────── errors with JSON paths ──► retry (≤ LLM_VALIDATION_MAX_RETRIES)
+                                                                              │
+                                                                   still failing ──► manual editing
+```
+
+1. **Extract:** the reply must be one JSON object. A single ```` ```json ```` fence is stripped; anything
+   else counts as invalid.
+2. **Parse:** `encoding/json`.
+3. **JSON Schema:** `santhosh-tekuri/jsonschema/v6`. Every error has the path of the field.
+4. **Decode** into request types, then convert to domain types.
+5. **Domain checks:**
+   - Plan: rule checking in segmentation (`POST /rules/validate`), business rules in `campaign`.
+   - Content: character limits with every variable at its maximum length (`personalize.MaxRenderedLen`),
+     only catalog placeholders, valid Liquid syntax, HTML allowed-tag list for the email body.
+6. **Retry:** a follow-up user message lists the errors with their paths and asks for a corrected reply.
+7. **Stop reasons:** `refusal` and `max_tokens` are checked before parsing and reported separately.
+
+Network errors, 429 and 5xx responses are retried by the Anthropic SDK (`LLM_SDK_MAX_RETRIES`). Our loop
+only retries invalid output. A circuit breaker on the LLM makes the composer fail fast when the API is
+unavailable; the marketer can then write the plan and content by hand.
+
+## Streaming
+
+Content streams from Claude to the api and from the api to the browser over server-sent events. While
+text arrives, the UI shows a forgiving partial parse of the JSON. Only the complete object goes through
+the checks.
+
+## Provider interface
+
+```go
+// internal/api/composer
+type LLM interface {
+	Generate(ctx context.Context, req Request) (Response, error)
+	Stream(ctx context.Context, req Request, onDelta func(Delta) error) (Response, error)
+}
+```
+
+- `llm/anthropic` implements it with the official Go SDK (`anthropic-sdk-go/v2`).
+- The mock LLM imitates the Messages API, so it is reached through the same adapter by setting
+  `ANTHROPIC_BASE_URL`.
+- `llm/recorder` wraps any implementation and writes `llm_calls` and metrics.
+- Provider-specific features (prompt caching, effort, refusals) stay inside the adapter.
+
+## `llm_calls`
+
+| Column | Purpose |
+|---|---|
+| `id` (UUIDv7), `campaign_id`, `created_at` | |
+| `prompt_id`, `prompt_version`, `template_hash`, `schema_hash` | Which exact text and schema produced this result |
+| `provider`, `model`, `effort`, `max_tokens` | Reproducibility |
+| `input_vars` (JSONB) | Rebuild the full prompt from template + inputs |
+| `raw_output`, `parsed_output` | Debugging |
+| `stop_reason`, `outcome`, `validation_errors`, `attempt` | How reliable each prompt is |
+| `input_tokens`, `output_tokens`, `cache_read_tokens`, `latency_ms`, `ttft_ms` | Cost and performance |
+
+Rows older than `LLM_CALLS_RETENTION` are deleted. The brief is never written to logs.
+
+## Customer data
+
+No customer data is sent to the LLM. Prompts contain the brief, the catalog, the plan and placeholder
+names. Personalization is filled in by the sender after generation. depguard stops `api/composer` from
+importing anything that carries customer data. Only the marketer's free-text brief could contain personal
+data; a check for that is future work.
+
+## Mock LLM
+
+`internal/mockllm` serves `POST /v1/messages` like the real API, streaming included. Replies come from
+embedded scenarios:
+
+| Scenario | Purpose |
+|---|---|
+| `valid` | A correct plan or content, built from the request |
+| `invalid_json` | Tests extraction and retry |
+| `schema_error` | Tests JSON Schema errors and the retry message |
+| `refusal` | Tests the refusal stop reason |
+| `slow` | Tests timeouts and the circuit breaker |
+
+The default comes from `MOCKLLM_DEFAULT_SCENARIO`; tests choose one with a request header. Streaming speed
+is set by `MOCKLLM_TOKEN_DELAY`.
+
+## Evaluation
+
+`test/eval/` holds example briefs paired with the plan we expect (segment, channels, schedule,
+variants). `make test` runs them against the mock; `make eval` runs them against the real Claude when
+`ANTHROPIC_API_KEY` is set and reports the valid-output rate and how closely each plan matches.
