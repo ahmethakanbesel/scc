@@ -1,4 +1,6 @@
 // Command mockprovider runs the mockprovider service.
+//
+// Usage: mockprovider [serve|healthcheck]
 package main
 
 import (
@@ -18,7 +20,20 @@ func main() {
 	}
 }
 
+func server(c *mockprovider.Config) *config.Server { return &c.Server }
+
 func runMain() error {
-	return run.Main(context.Background(), "mockprovider", os.Environ(), os.Stderr,
-		func(c *mockprovider.Config) *config.Server { return &c.Server }, mockprovider.New)
+	ctx := context.Background()
+	cmd := "serve"
+	if len(os.Args) > 1 {
+		cmd = os.Args[1]
+	}
+	switch cmd {
+	case "serve":
+		return run.Main(ctx, "mockprovider", os.Environ(), os.Stderr, server, mockprovider.New)
+	case "healthcheck":
+		return run.Healthcheck(ctx, os.Environ())
+	default:
+		return fmt.Errorf("unknown command %q", cmd)
+	}
 }

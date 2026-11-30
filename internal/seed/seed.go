@@ -7,7 +7,7 @@ import (
 )
 
 // Run seeds the stack. It is safe to run more than once.
-func Run(_ context.Context, _ *Config, log *slog.Logger) error {
-	log.Info("nothing to seed yet")
+func Run(ctx context.Context, _ *Config, log *slog.Logger) error {
+	log.InfoContext(ctx, "nothing to seed yet")
 	return nil
 }

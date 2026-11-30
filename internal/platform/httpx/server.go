@@ -27,7 +27,8 @@ func NewServer(addr string, h http.Handler, cfg config.Server) *http.Server {
 
 // Serve runs srv until ctx is cancelled, then shuts it down within shutdownTimeout.
 func Serve(ctx context.Context, srv *http.Server, shutdownTimeout time.Duration) error {
-	ln, err := net.Listen("tcp", srv.Addr)
+	var lc net.ListenConfig
+	ln, err := lc.Listen(ctx, "tcp", srv.Addr)
 	if err != nil {
 		return fmt.Errorf("listen %s: %w", srv.Addr, err)
 	}

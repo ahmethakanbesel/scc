@@ -1,4 +1,6 @@
 // Command sender runs the sender service.
+//
+// Usage: sender [serve|healthcheck|migrate]
 package main
 
 import (
@@ -18,7 +20,22 @@ func main() {
 	}
 }
 
+func server(c *sender.Config) *config.Server { return &c.Server }
+
 func runMain() error {
-	return run.Main(context.Background(), "sender", os.Environ(), os.Stderr,
-		func(c *sender.Config) *config.Server { return &c.Server }, sender.New)
+	ctx := context.Background()
+	cmd := "serve"
+	if len(os.Args) > 1 {
+		cmd = os.Args[1]
+	}
+	switch cmd {
+	case "serve":
+		return run.Main(ctx, "sender", os.Environ(), os.Stderr, server, sender.New)
+	case "healthcheck":
+		return run.Healthcheck(ctx, os.Environ())
+	case "migrate":
+		return run.Once(ctx, "sender", os.Environ(), os.Stderr, server, sender.Migrate)
+	default:
+		return fmt.Errorf("unknown command %q", cmd)
+	}
 }

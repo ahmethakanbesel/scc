@@ -1,4 +1,6 @@
 // Command simulator runs the simulator service.
+//
+// Usage: simulator [serve|healthcheck]
 package main
 
 import (
@@ -18,7 +20,20 @@ func main() {
 	}
 }
 
+func server(c *simulator.Config) *config.Server { return &c.Server }
+
 func runMain() error {
-	return run.Main(context.Background(), "simulator", os.Environ(), os.Stderr,
-		func(c *simulator.Config) *config.Server { return &c.Server }, simulator.New)
+	ctx := context.Background()
+	cmd := "serve"
+	if len(os.Args) > 1 {
+		cmd = os.Args[1]
+	}
+	switch cmd {
+	case "serve":
+		return run.Main(ctx, "simulator", os.Environ(), os.Stderr, server, simulator.New)
+	case "healthcheck":
+		return run.Healthcheck(ctx, os.Environ())
+	default:
+		return fmt.Errorf("unknown command %q", cmd)
+	}
 }

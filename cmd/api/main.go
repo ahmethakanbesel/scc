@@ -1,4 +1,6 @@
 // Command api runs the api service.
+//
+// Usage: api [serve|healthcheck|migrate]
 package main
 
 import (
@@ -18,7 +20,22 @@ func main() {
 	}
 }
 
+func server(c *api.Config) *config.Server { return &c.Server }
+
 func runMain() error {
-	return run.Main(context.Background(), "api", os.Environ(), os.Stderr,
-		func(c *api.Config) *config.Server { return &c.Server }, api.New)
+	ctx := context.Background()
+	cmd := "serve"
+	if len(os.Args) > 1 {
+		cmd = os.Args[1]
+	}
+	switch cmd {
+	case "serve":
+		return run.Main(ctx, "api", os.Environ(), os.Stderr, server, api.New)
+	case "healthcheck":
+		return run.Healthcheck(ctx, os.Environ())
+	case "migrate":
+		return run.Once(ctx, "api", os.Environ(), os.Stderr, server, api.Migrate)
+	default:
+		return fmt.Errorf("unknown command %q", cmd)
+	}
 }

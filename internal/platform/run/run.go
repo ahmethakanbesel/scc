@@ -79,12 +79,12 @@ func Main[C any](ctx context.Context, name string, environ []string, stderr io.W
 		return httpx.Serve(ctx, admin, srv.ShutdownTimeout)
 	})
 
-	log.Info("starting", "stage", stage, "commit", info.Short())
+	log.InfoContext(ctx, "starting", "stage", stage, "commit", info.Short())
 	g, gctx := errgroup.WithContext(ctx)
 	for _, c := range components {
 		g.Go(func() error { return c(gctx) })
 	}
 	err = g.Wait()
-	log.Info("stopped")
+	log.InfoContext(ctx, "stopped")
 	return err
 }

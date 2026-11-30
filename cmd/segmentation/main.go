@@ -1,4 +1,6 @@
 // Command segmentation runs the segmentation service.
+//
+// Usage: segmentation [serve|healthcheck|migrate]
 package main
 
 import (
@@ -18,7 +20,22 @@ func main() {
 	}
 }
 
+func server(c *segmentation.Config) *config.Server { return &c.Server }
+
 func runMain() error {
-	return run.Main(context.Background(), "segmentation", os.Environ(), os.Stderr,
-		func(c *segmentation.Config) *config.Server { return &c.Server }, segmentation.New)
+	ctx := context.Background()
+	cmd := "serve"
+	if len(os.Args) > 1 {
+		cmd = os.Args[1]
+	}
+	switch cmd {
+	case "serve":
+		return run.Main(ctx, "segmentation", os.Environ(), os.Stderr, server, segmentation.New)
+	case "healthcheck":
+		return run.Healthcheck(ctx, os.Environ())
+	case "migrate":
+		return run.Once(ctx, "segmentation", os.Environ(), os.Stderr, server, segmentation.Migrate)
+	default:
+		return fmt.Errorf("unknown command %q", cmd)
+	}
 }
