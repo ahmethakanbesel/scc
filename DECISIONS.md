@@ -96,6 +96,14 @@ Campaigns and messages need transactions and row updates, which is Postgres's st
 - **Consent is eventually consistent.** A consent change takes effect once stored in ClickHouse, not in
   the same transaction. We check consent when members are read and again for messages that waited longer
   than `CONSENT_RECHECK_AFTER` (quiet hours can hold messages for hours).
+- **No consent row means no consent.** Marketing messages need prior consent (Turkish law 6563,
+  enforced through İYS), so a customer without a consent row for a channel is never messaged on it.
+- **Opt-outs apply at once.** Unsubscribing must not wait for ClickHouse. Email unsubscribe links are
+  HMAC-signed (tenant, customer, channel, campaign) and handled by a public api endpoint; SMS opt-out
+  keywords arrive through the provider callback. Both write a row to the sender's `suppressions` table,
+  checked before every provider call, and send a consent event to segmentation so future segments
+  exclude the customer. Emails carry `List-Unsubscribe` and `List-Unsubscribe-Post` (one-click,
+  RFC 8058) headers.
 - Contact details are copied into the sender's message rows, so message history keeps the address a
   message actually went to.
 - One more stateful service to run, seed and test.

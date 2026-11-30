@@ -87,6 +87,7 @@ In the tables below, **Default** is the `dev` value; the **Stage** column lists 
 | `LLM_MAX_CONCURRENCY` | `4` | | Content calls in parallel |
 | `LLM_CALLS_RETENTION` | `720h` | | How long `llm_calls` rows are kept |
 | `IDEMPOTENCY_TTL` | `24h` | | |
+| `UNSUBSCRIBE_SIGNING_KEY` | `dev-unsubscribe-key` | prod **required** | HMAC key for unsubscribe links |
 | `MAX_VARIANTS` | `10` | | Also goes into the LLM schema |
 
 ## sender

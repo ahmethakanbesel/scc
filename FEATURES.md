@@ -203,6 +203,11 @@ provider and shows delivery status live.
 - [ ] Per-customer features (`last_cart_add_at`, `last_purchase_at`, `total_orders`, `cart_open`, …) are
       updated as events arrive. They never go stale with time; time windows are applied at query time.
 - [ ] Consent is eventually consistent: a change takes effect once stored in ClickHouse.
+- [ ] A customer with no consent row for a channel has no marketing consent and is never messaged on it.
+- [ ] Unsubscribing takes effect immediately: a signed unsubscribe link (email, with one-click
+      `List-Unsubscribe` headers) or an SMS opt-out keyword writes a suppression the sender checks before
+      every provider call, and sends the consent change to segmentation. Unsubscribe links work without
+      signing in and can't be forged.
 - [ ] A simulator service produces events and opt-outs so segment counts change visibly in the demo.
 
 ## F13. Mocks

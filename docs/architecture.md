@@ -191,7 +191,7 @@ requested again by the sender; the fixed `as_of` makes the re-run produce the sa
 | Bad credentials | Systemic error class: dispatch paused, alert shown |
 | Rate limit (100/s per channel) | GCRA limiter in Valkey shared by all workers |
 | Lost work between services | The durable caller (sender's River job) retries idempotent calls |
-| Consent changes | Applied when members are read; checked again for messages that waited long |
+| Consent changes | No consent row means no consent; applied when members are read; checked again for messages that waited long; opt-outs written to `suppressions` and applied before the next provider call |
 | LLM failures | SDK network retries; our retries for invalid output; LLM breaker; manual editing |
 | Heavy segment queries | Feature table; read-only user; per-query limits; concurrency limit; cache |
 | Shutdown | Graceful HTTP shutdown; tracked goroutines; River stops after in-flight jobs |
@@ -323,6 +323,7 @@ Every tenant-owned table starts with `tenant_id` (first column of its primary ke
 | `messages` | Unique `(dispatch_id, customer_id, channel)`; rendered content, contact, variant, language, status, attempts, generation |
 | `message_attempts` | One row per provider call: code, error class, duration |
 | `provider_events` | Callbacks, unique provider event id |
+| `suppressions` | `(tenant_id, customer_id, channel)`: opt-outs from unsubscribe links and SMS keywords, checked before every provider call |
 | `dispatch_stats` | Counters per dispatch × channel × variant × language |
 | `river_*` | River's own tables |
 
