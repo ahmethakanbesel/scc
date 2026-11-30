@@ -1,0 +1,386 @@
+openapi: 3.0.3
+info:
+  title: Sender service
+  version: 1.0.0
+  description: |
+    Sends approved campaigns. Internal endpoints take a signed internal token carrying the tenant;
+    provider callbacks are signed by the provider (DECISIONS.md, 34).
+servers:
+  - url: http://sender:8080
+security:
+  - internalToken: []
+paths:
+  /dispatches:
+    post:
+      operationId: createDispatch
+      summary: Accept an approved campaign. Idempotent by campaign id.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/DispatchRequest" }
+      responses:
+        "200":
+          description: The dispatch (new or existing)
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Dispatch" }
+        default: { $ref: "#/components/responses/Error" }
+
+  /dispatches/{dispatch_id}:
+    get:
+      operationId: getDispatch
+      parameters: [{ $ref: "#/components/parameters/DispatchID" }]
+      responses:
+        "200":
+          description: Status and live numbers
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Dispatch" }
+        "404": { $ref: "#/components/responses/Error" }
+        default: { $ref: "#/components/responses/Error" }
+
+  /dispatches/{dispatch_id}/{action}:
+    post:
+      operationId: controlDispatch
+      parameters:
+        - $ref: "#/components/parameters/DispatchID"
+        - name: action
+          in: path
+          required: true
+          schema: { type: string, enum: [pause, resume, cancel] }
+      responses:
+        "200":
+          description: Updated
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Dispatch" }
+        "404": { $ref: "#/components/responses/Error" }
+        "409": { $ref: "#/components/responses/Error" }
+        default: { $ref: "#/components/responses/Error" }
+
+  /dispatches/{dispatch_id}/messages:
+    get:
+      operationId: listMessages
+      parameters:
+        - $ref: "#/components/parameters/DispatchID"
+        - name: status
+          in: query
+          schema:
+            type: array
+            items: { $ref: "#/components/schemas/MessageStatus" }
+          style: form
+          explode: false
+        - name: after
+          in: query
+          schema: { type: string, format: uuid }
+        - name: limit
+          in: query
+          schema: { type: integer, minimum: 1, maximum: 10000, default: 100 }
+      responses:
+        "200":
+          description: Messages, ordered by id
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [messages]
+                properties:
+                  messages:
+                    type: array
+                    items: { $ref: "#/components/schemas/Message" }
+        default: { $ref: "#/components/responses/Error" }
+
+  /dispatches/{dispatch_id}/retry:
+    post:
+      operationId: retryMessages
+      summary: Send failed or dead messages again
+      parameters: [{ $ref: "#/components/parameters/DispatchID" }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [message_ids]
+              additionalProperties: false
+              properties:
+                message_ids:
+                  type: array
+                  maxItems: 10000
+                  items: { type: string, format: uuid }
+      responses:
+        "200":
+          description: How many were queued again
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [queued]
+                properties:
+                  queued: { type: integer }
+        default: { $ref: "#/components/responses/Error" }
+
+  /breakers:
+    get:
+      operationId: listBreakers
+      responses:
+        "200":
+          description: Circuit breakers per provider and channel
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [breakers]
+                properties:
+                  breakers:
+                    type: array
+                    items: { $ref: "#/components/schemas/Breaker" }
+        default: { $ref: "#/components/responses/Error" }
+
+  /breakers/{channel}:
+    put:
+      operationId: setBreaker
+      summary: Force a breaker open or closed, or return it to automatic
+      parameters:
+        - name: channel
+          in: path
+          required: true
+          schema: { $ref: "#/components/schemas/Channel" }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [mode]
+              additionalProperties: false
+              properties:
+                mode: { type: string, enum: [auto, open, closed] }
+      responses:
+        "200":
+          description: Updated
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Breaker" }
+        default: { $ref: "#/components/responses/Error" }
+
+  /callbacks:
+    post:
+      operationId: providerCallback
+      summary: Delivery events from the provider, signed with SCC-Signature
+      security: []
+      parameters:
+        - name: SCC-Signature
+          in: header
+          required: true
+          schema: { type: string }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/CallbackBatch" }
+      responses:
+        "200":
+          description: Stored
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [stored]
+                properties:
+                  stored: { type: integer }
+        "401": { $ref: "#/components/responses/Error" }
+        default: { $ref: "#/components/responses/Error" }
+
+components:
+  securitySchemes:
+    internalToken:
+      type: http
+      scheme: bearer
+
+  parameters:
+    DispatchID:
+      name: dispatch_id
+      in: path
+      required: true
+      schema: { type: string, format: uuid }
+
+  responses:
+    Error:
+      description: Error
+      content:
+        application/json:
+          schema: { $ref: "#/components/schemas/Error" }
+
+  schemas:
+    Error:
+      type: object
+      required: [code]
+      properties:
+        code: { type: string }
+        params: { type: object, additionalProperties: true }
+
+    Channel:
+      type: string
+      enum: [sms, email]
+
+    Variant:
+      type: object
+      required: [key, weight]
+      properties:
+        key: { type: string }
+        weight: { type: integer, minimum: 1, maximum: 100 }
+
+    Piece:
+      type: object
+      required: [channel, language, variant, fields]
+      properties:
+        channel: { $ref: "#/components/schemas/Channel" }
+        language: { type: string }
+        variant: { type: string }
+        fields:
+          type: object
+          additionalProperties: { type: string }
+
+    DispatchRequest:
+      type: object
+      required: [campaign_id, name, segment, channels, variants, campaign_vars, pieces, languages, fallback_language, timezone, send_at]
+      additionalProperties: false
+      properties:
+        campaign_id: { type: string, format: uuid }
+        name: { type: string }
+        segment: { type: object, additionalProperties: true }
+        channels:
+          type: array
+          minItems: 1
+          items: { $ref: "#/components/schemas/Channel" }
+        variants:
+          type: array
+          minItems: 1
+          items: { $ref: "#/components/schemas/Variant" }
+        campaign_vars:
+          type: object
+          additionalProperties: { type: string }
+          description: Campaign values already formatted per language under "<name>.<language>"
+        pieces:
+          type: array
+          items: { $ref: "#/components/schemas/Piece" }
+        languages:
+          type: array
+          items: { type: string }
+        fallback_language: { type: string }
+        timezone: { type: string }
+        quiet_hours_start: { type: string }
+        quiet_hours_end: { type: string }
+        send_at: { type: string, format: date-time }
+
+    DispatchStatus:
+      type: string
+      enum: [scheduled, freezing, sending, paused, completed, cancelled, failed]
+
+    MessageStatus:
+      type: string
+      enum: [queued, sending, sent, retrying, failed, dead, skipped, cancelled, delivered, undelivered]
+
+    Count:
+      type: object
+      required: [channel, variant, language, status, count]
+      properties:
+        channel: { type: string }
+        variant: { type: string }
+        language: { type: string }
+        status: { $ref: "#/components/schemas/MessageStatus" }
+        skip_reason: { type: string }
+        count: { type: integer, format: int64 }
+
+    Engagement:
+      type: object
+      required: [channel, variant, delivered, opened, clicked]
+      properties:
+        channel: { type: string }
+        variant: { type: string }
+        delivered: { type: integer, format: int64 }
+        opened: { type: integer, format: int64 }
+        clicked: { type: integer, format: int64 }
+
+    Point:
+      type: object
+      required: [at, channel, sent]
+      properties:
+        at: { type: string, format: date-time }
+        channel: { type: string }
+        sent: { type: integer, format: int64 }
+
+    Dispatch:
+      type: object
+      required: [id, campaign_id, status, send_at, members, counts, engagement, throughput, waiting, created_at, updated_at]
+      properties:
+        id: { type: string, format: uuid }
+        campaign_id: { type: string, format: uuid }
+        status: { $ref: "#/components/schemas/DispatchStatus" }
+        pause_reason: { type: string }
+        send_at: { type: string, format: date-time }
+        members:
+          type: object
+          additionalProperties: { type: integer, format: int64 }
+        counts:
+          type: array
+          items: { $ref: "#/components/schemas/Count" }
+        engagement:
+          type: array
+          items: { $ref: "#/components/schemas/Engagement" }
+        throughput:
+          type: array
+          description: Messages sent per second over the last minutes
+          items: { $ref: "#/components/schemas/Point" }
+        waiting:
+          type: object
+          description: Messages waiting per reason (quiet_hours, rate_limit, breaker_open, retry_after, admission)
+          additionalProperties: { type: integer, format: int64 }
+        created_at: { type: string, format: date-time }
+        updated_at: { type: string, format: date-time }
+        completed_at: { type: string, format: date-time }
+
+    Message:
+      type: object
+      required: [id, customer_id, channel, language, variant, status, attempts, updated_at]
+      properties:
+        id: { type: string, format: uuid }
+        customer_id: { type: integer, format: uint64 }
+        channel: { type: string }
+        language: { type: string }
+        variant: { type: string }
+        status: { $ref: "#/components/schemas/MessageStatus" }
+        skip_reason: { type: string }
+        attempts: { type: integer }
+        last_error: { type: string }
+        updated_at: { type: string, format: date-time }
+
+    Breaker:
+      type: object
+      required: [channel, state, mode]
+      properties:
+        channel: { type: string }
+        state: { type: string, enum: [closed, open, half_open] }
+        mode: { type: string, enum: [auto, open, closed] }
+        open_until: { type: string, format: date-time }
+
+    CallbackBatch:
+      type: object
+      required: [events]
+      properties:
+        events:
+          type: array
+          maxItems: 1000
+          items: { $ref: "#/components/schemas/CallbackEvent" }
+
+    CallbackEvent:
+      type: object
+      required: [event_id, ref, status, at]
+      properties:
+        event_id: { type: string, maxLength: 128 }
+        provider_message_id: { type: string }
+        ref: { type: string, maxLength: 512, description: The reference we sent with the message }
+        status: { type: string, enum: [delivered, undelivered, opened, clicked] }
+        at: { type: string, format: date-time }

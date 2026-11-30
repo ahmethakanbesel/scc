@@ -137,8 +137,9 @@ linters:
         linters: [forbidigo]
         text: tenant\.Trusted|time\.Now
       # Places that check access before vouching for a tenant: the api's tenant middleware (URL slug
-      # plus membership) and the seed command.
-      - path: ^internal/api/httpapi/server\.go$|^internal/seed/
+      # plus membership), the seed command, the sender's job workers and feeder (tenant from the job),
+      # and provider callbacks (tenant from a reference we signed).
+      - path: ^internal/api/httpapi/server\.go$|^internal/seed/|^internal/sender/httpapi/|^internal/sender/workers\.go$|^internal/sender/feeder/
         linters: [forbidigo]
         text: tenant\.Trusted
       - path: ^cmd/|^internal/[^/]+/[^/]+\.go$|^internal/platform/
