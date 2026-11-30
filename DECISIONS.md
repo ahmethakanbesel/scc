@@ -107,6 +107,9 @@ Campaigns and messages need transactions and row updates, which is Postgres's st
 - Contact details are copied into the sender's message rows, so message history keeps the address a
   message actually went to.
 - One more stateful service to run, seed and test.
+- **Event intake writes with ClickHouse async inserts** (`async_insert=1`, `wait_for_async_insert=1`).
+  ClickHouse buffers small writes into larger parts, so many small requests don't create many small
+  parts, and a 2xx still means the events are stored. The simulator also sends batches.
 
 ## 4. Segments are evaluated on demand
 

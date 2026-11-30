@@ -211,6 +211,8 @@ provider and shows delivery status live.
       every provider call, and sends the consent change to segmentation. Unsubscribe links work without
       signing in and can't be forged.
 - [ ] A simulator service produces events and opt-outs so segment counts change visibly in the demo.
+- [ ] Event intake uses ClickHouse async inserts and only answers 2xx once events are stored; the
+      simulator sends batches rather than one event per request.
 
 ## F13. Mocks
 

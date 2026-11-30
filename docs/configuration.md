@@ -63,6 +63,7 @@ In the tables below, **Default** is the `dev` value; the **Stage** column lists 
 | `CLICKHOUSE_MAX_EXECUTION_TIME` | `5s` | segmentation | Per-query limit |
 | `CLICKHOUSE_MAX_ROWS_TO_READ` | `100000000` | segmentation | Per-query limit |
 | `CLICKHOUSE_MAX_MEMORY_USAGE` | `1GB` | segmentation | Per-query limit |
+| `CLICKHOUSE_ASYNC_INSERT` | `true` | segmentation | Event intake uses async inserts and waits for them to be stored |
 
 ## api
 
@@ -158,6 +159,7 @@ Tests that need a specific fault choose it with a request header instead of rely
 | `MOCKLLM_DEFAULT_SCENARIO` | `valid` | `valid`, `invalid_json`, `schema_error`, `refusal`, `slow` |
 | `SIM_ENABLED` | `true` | `false` in test and prod |
 | `SIM_EVENTS_PER_SECOND` | `20` | |
+| `SIM_BATCH_INTERVAL` | `500ms` | The simulator sends its events in one batch per interval |
 | `SIM_OPTOUT_RATE` | `0.01` | |
 | `SEED_CUSTOMERS` | `5000` | `make benchmark` raises it to 1M |
 | `SEED_EVENTS_PER_CUSTOMER` | `20` | |
