@@ -1,0 +1,300 @@
+# Architecture
+
+Three Go services do the work: **api** handles the browser, campaigns and the LLM; **sender** sends
+messages; **segmentation** owns customer data and answers segment queries. The reasons for each choice
+are in [DECISIONS.md](../DECISIONS.md).
+
+## Services and data
+
+```mermaid
+flowchart LR
+    browser([Browser]) --> web[web<br/>Caddy + Vue]
+    web -- /api --> api
+    api -- HTTP --> segmentation
+    api -- HTTP --> sender
+    api -- Messages API --> llm[Claude API<br/>or mockllm]
+    sender -- HTTP --> segmentation
+    sender -- HTTP --> provider[mockprovider]
+    provider -- callbacks --> sender
+    simulator -- events --> segmentation
+
+    api --- pgapi[(Postgres<br/>db: api)]
+    sender --- pgsender[(Postgres<br/>db: sender + River)]
+    segmentation --- ch[(ClickHouse)]
+    api --- valkey[(Valkey)]
+    sender --- valkey
+    segmentation --- valkey
+```
+
+| Service | Responsibility | Owns | Exposed to |
+|---|---|---|---|
+| **api** | Sign-in, RBAC, campaigns, plan extraction and content generation, approval, settings, audit, live updates to the browser | Postgres `api`: users, roles, sessions, campaigns, content, settings, audit log, `llm_calls`, idempotency records | Browser (through Caddy) |
+| **sender** | Dispatches, scheduling, freezing and fan-out, delivery workers, retries, circuit breakers, rate limiting, quiet hours, delivery callbacks, stats | Postgres `sender`: dispatches, messages, attempts, callbacks, stats, River jobs | api, mockprovider (callbacks) |
+| **segmentation** | Catalog, rule checking, reach preview, frozen segments, event and consent intake | ClickHouse: customers, events, feature table, consent, snapshots | api, sender, simulator |
+| **mockprovider** | Imitates an SMS/email provider: faults, latency, 429, idempotency, callbacks | In memory | sender |
+| **mockllm** | Imitates the Claude Messages API, streaming included | Embedded scenarios | api |
+| **simulator** | Produces events and opt-outs for the demo | — | — |
+| **seed** | One-shot: customers, events, consent, users and roles | — | — |
+| **web** | Caddy serving the Vue build and forwarding `/api` | — | Browser |
+
+Valkey holds only data we can lose: the per-channel rate limiter, live-update messages and the
+preview cache.
+
+## Main flows
+
+### 1. Brief → plan → preview
+
+```mermaid
+sequenceDiagram
+    actor M as Marketer
+    participant A as api
+    participant L as LLM
+    participant S as segmentation
+    M->>A: POST /campaigns (brief)
+    A->>S: GET /catalog (cached: fields, variables, plan schema)
+    A->>L: system prompt (rules + catalog + schema) + brief
+    L-->>A: JSON plan
+    A->>A: parse, JSON Schema check
+    A->>S: POST /rules/validate (segment)
+    alt invalid
+        A->>L: errors with JSON paths (up to N retries)
+    end
+    A->>S: POST /preview (rule)
+    S-->>A: reach per channel and language, samples
+    A-->>M: plan + assumptions + unsupported + reach
+```
+
+### 2. Content generation (streamed)
+
+One LLM call per language × variant, producing every channel in the plan. Calls run in parallel up to
+`LLM_MAX_CONCURRENCY`. The api forwards text as it arrives to the browser over server-sent events,
+then checks the complete piece: schema, character limits with every variable at its maximum length,
+allowed placeholders. Failed pieces are retried with their errors, then left for manual editing.
+
+### 3. Approve → launch → freeze → fan-out → deliver
+
+```mermaid
+sequenceDiagram
+    actor M as Marketer
+    participant A as api
+    participant D as sender
+    participant S as segmentation
+    participant P as mockprovider
+    M->>A: approve (Idempotency-Key)
+    M->>A: launch now / at time
+    A->>D: POST /dispatches (key = campaign id, frozen content)
+    Note over D: at scheduled time (River job)
+    D->>S: POST /snapshots (campaign id, rule, as_of)
+    S-->>D: 202 running
+    loop River job with backoff
+        D->>S: GET /snapshots/{id}
+    end
+    loop each page
+        D->>S: GET /snapshots/{id}/members?channel&after&limit
+        S-->>D: customers with consent, contact, language, timezone, variables
+        D->>D: one transaction: message rows (ON CONFLICT DO NOTHING) + jobs + cursor
+    end
+    loop each message job
+        D->>D: quiet hours? breaker open? consent stale? rate limit
+        D->>P: send (Idempotency-Key = message id + generation)
+        P-->>D: accepted / 429 / 5xx / 4xx
+        P-->>D: callback: delivered / failed / opened / clicked
+    end
+    D-->>A: stats (Valkey pub/sub) → SSE to browser
+```
+
+### 4. Pause, resume, cancel
+
+The api forwards the request to the sender's dispatch. Pausing stops fan-out at its cursor and stops
+workers from taking that dispatch's jobs (they are snoozed). Resuming continues from the cursor.
+Cancelling marks remaining messages cancelled.
+
+### 5. Manual retry of failed recipients
+
+The api forwards selected message ids to the sender. Each message runs consent, quiet hours and rate
+limits again. Clearly rejected messages get a new idempotency key generation; unknown outcomes keep the
+same key.
+
+## State machines
+
+### Campaign (api)
+
+```mermaid
+stateDiagram-v2
+    [*] --> draft
+    draft --> ready: plan and content pass checks
+    ready --> draft: plan changed (content out of date)
+    ready --> approved: approve
+    approved --> ready: content edited
+    approved --> launched: launch now / schedule
+    draft --> cancelled
+    ready --> cancelled
+    approved --> cancelled
+    launched --> [*]
+    cancelled --> [*]
+```
+
+After launch, the sending lifecycle belongs to the sender's dispatch. The UI shows both.
+
+### Dispatch (sender)
+
+```mermaid
+stateDiagram-v2
+    [*] --> scheduled
+    scheduled --> freezing: start time reached
+    scheduled --> cancelled
+    freezing --> sending: snapshot ready
+    freezing --> failed: snapshot failed after deadline
+    sending --> paused: pause / systemic error
+    paused --> sending: resume
+    sending --> completed: all messages final
+    sending --> cancelled
+    paused --> cancelled
+```
+
+### Message (sender)
+
+```mermaid
+stateDiagram-v2
+    [*] --> queued
+    queued --> sending
+    sending --> sent: provider accepted
+    sending --> retrying: temporary error
+    retrying --> sending
+    sending --> failed: permanent for this recipient
+    retrying --> dead: attempts or deadline used up
+    queued --> skipped: no consent
+    queued --> cancelled
+    sent --> delivered: callback
+    sent --> undelivered: callback
+    failed --> queued: manual retry
+    dead --> queued: manual retry
+```
+
+Waiting for quiet hours, `Retry-After` or an open breaker keeps a message in `queued` or `retrying`
+without using up attempts.
+
+### Snapshot (segmentation)
+
+`running → ready | failed`. A snapshot stuck in `running` longer than `SNAPSHOT_STALE_AFTER` is
+requested again by the sender; the fixed `as_of` makes the re-run produce the same members.
+
+## Reliability mechanisms
+
+| Concern | Mechanism |
+|---|---|
+| Duplicate messages | Unique key `(campaign, customer, channel)`; provider idempotency key; fan-out cursor |
+| Double clicks and repeated requests | `Idempotency-Key` on state-changing endpoints; conditional state updates |
+| Simultaneous edits | Optimistic locking with a `version` column (409 on conflict) |
+| Temporary failures | Exponential backoff with random spread; `Retry-After`; durable River jobs |
+| Provider outage | Circuit breaker per provider and channel; jobs postponed without using attempts |
+| Bad credentials | Systemic error class: dispatch paused, alert shown |
+| Rate limit (100/s per channel) | GCRA limiter in Valkey shared by all workers |
+| Lost work between services | The durable caller (sender's River job) retries idempotent calls |
+| Consent changes | Applied when members are read; checked again for messages that waited long |
+| LLM failures | SDK network retries; our retries for invalid output; LLM breaker; manual editing |
+| Heavy segment queries | Feature table; read-only user; per-query limits; concurrency limit; cache |
+| Shutdown | Graceful HTTP shutdown; tracked goroutines; River stops after in-flight jobs |
+
+## Names
+
+| Place | Value |
+|---|---|
+| Repository | `github.com/ahmethakanbesel/smart-campaign-composer` |
+| Go module | `github.com/ahmethakanbesel/smart-campaign-composer` |
+| Short prefix | `scc` |
+| Binaries | `api`, `sender`, `segmentation`, `mockprovider`, `mockllm`, `simulator`, `seed` |
+| Docker images | `scc-<binary>:<commit sha12>`, `scc-web:<commit sha12>` |
+| Compose project | `scc` |
+| Databases | Postgres `api` and `sender` (user `scc`); ClickHouse `scc` (users `scc_writer`, `scc_reader`) |
+| Metrics | `scc_` prefix |
+| Session cookie | `scc_session` |
+| Frontend package | `@scc/web` |
+
+## Code layout
+
+```
+cmd/<binary>/main.go          # run() error; the only place that exits
+contracts/*.yaml              # OpenAPI contracts between services and with the browser
+prompts/<id>/v<n>/            # versioned prompts, built into the binary
+internal/
+  gen/<name>api/              # generated: strict servers, Go clients, models
+  platform/                   # technical building blocks (config, logging, httpx, pg, ch, valkey,
+                              #   jobs, retry, breaker, buildinfo, migrate, llmjson)
+  personalize/                # Liquid subset: shared by api and sender
+  api/                        # user, auth, campaign, composer, llm/{anthropic,recorder}, settings,
+                              #   audit, live, segclient, senderclient, pgstore, httpapi
+  sender/                     # dispatch, fanout, message, delivery, quiethours, ratelimit, tracking,
+                              #   provider, segclient, pgstore, httpapi
+  segmentation/               # catalog, rule, audience, snapshot, ingest, chstore, httpapi
+  mockprovider/  mockllm/  simulator/
+test/eval/  test/integration/
+build/                        # Dockerfiles, Caddyfile
+web/                          # Vue app (Bun)
+```
+
+### Dependency rules (enforced by depguard)
+
+- Domain packages (`campaign`, `rule`, `snapshot`, `message`, …) import neither `pgx`, `clickhouse-go`,
+  `net/http`, generated code, nor the database client packages in `platform`.
+- Adapters (`pgstore`, `chstore`, `httpapi`, `*client`, `llm/*`) depend on domain packages, never the
+  other way round.
+- `api`, `sender` and `segmentation` never import each other. They share `platform`, `personalize` and
+  `gen`.
+- Only `httpapi` packages import generated servers; only `*client` adapters import generated clients.
+- `api/composer` imports nothing that carries customer data.
+
+### Inside a service: `segmentation` as an example
+
+```
+internal/segmentation/
+├── segmentation.go     # wiring: New(cfg) (*App, error), Run(ctx) error
+├── catalog/            # Field, Variable, Operator; the registry; LLM schema and prompt text
+├── rule/               # Rule tree: Parse, Validate, Normalize, Walk (pure)
+├── audience/           # Reach; Preview service; Counter interface (owned here)
+├── snapshot/           # Snapshot aggregate; Create (idempotent), Members; Store interface
+├── ingest/             # Event, ConsentChange (checked on construction); service; Writer interface
+├── chstore/            # ClickHouse adapter: rule → SQL, queries, snapshots, migrations
+└── httpapi/            # implements the generated strict server; DTO ↔ domain; errors → HTTP
+```
+
+Aggregates keep their fields unexported and enforce rules in methods; storage goes through an exported
+`State` struct (`FromState`, `State()`). Interfaces are declared by the package that uses them and are
+checked at compile time in the adapter (`var _ snapshot.Store = (*chstore.Store)(nil)`).
+
+## Data model (main tables)
+
+**api (Postgres)**
+
+| Table | Notes |
+|---|---|
+| `users`, `roles`, `role_permissions`, `user_roles`, `user_channels` | RBAC |
+| `sessions` | Server-side sessions |
+| `campaigns` | Brief, plan (JSONB), status, `version` |
+| `campaign_content` | One row per channel × language × variant, with check results |
+| `approvals` | Who approved which content hash and when |
+| `settings`, `languages` | Fallback language, system time zone, quiet hours; `version` |
+| `audit_log` | Actor, action, target, details |
+| `llm_calls` | See [llm.md](llm.md) |
+| `idempotency_keys` | Key, request hash, stored response, expiry |
+
+**sender (Postgres)**
+
+| Table | Notes |
+|---|---|
+| `dispatches` | Frozen campaign copy, schedule, status, fan-out cursor, snapshot id, `version` |
+| `messages` | Unique `(dispatch_id, customer_id, channel)`; rendered content, contact, variant, language, status, attempts, generation |
+| `message_attempts` | One row per provider call: code, error class, duration |
+| `provider_events` | Callbacks, unique provider event id |
+| `dispatch_stats` | Counters per dispatch × channel × variant × language |
+| `river_*` | River's own tables |
+
+**segmentation (ClickHouse)**
+
+| Table | Engine | Notes |
+|---|---|---|
+| `customers` | ReplacingMergeTree | Numeric id, name, contact, city, language, timezone, loyalty tier |
+| `events` | ReplacingMergeTree (by `event_id`) | `cart_add`, `purchase`, … |
+| `customer_features` | AggregatingMergeTree via materialized view | Values that don't go stale with time |
+| `consent` | ReplacingMergeTree (latest per customer × channel) | Eventually consistent |
+| `snapshots`, `snapshot_status` | MergeTree / ReplacingMergeTree | Roaring bitmap per snapshot; status rows |
