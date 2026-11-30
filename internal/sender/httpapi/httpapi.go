@@ -70,10 +70,11 @@ func (s *Server) Handler(verifier httpx.TokenVerifier) http.Handler {
 		},
 		ResponseErrorHandlerFunc: s.writeError,
 	})
+	generated := api.HandlerWithOptions(strict, api.StdHTTPServerOptions{})
 	mux := http.NewServeMux()
 	mux.HandleFunc("POST /callbacks", s.callbacks)
-	api.HandlerWithOptions(strict, api.StdHTTPServerOptions{BaseRouter: mux})
-	return httpx.Chain(mux, httpx.RequireTenant(verifier, "/callbacks"))
+	mux.Handle("/", httpx.Chain(generated, httpx.RequireTenant(verifier)))
+	return mux
 }
 
 func (s *Server) writeError(w http.ResponseWriter, r *http.Request, err error) {
