@@ -180,6 +180,12 @@ func (p *Provider) schedule(req sendRequest, id string) {
 		return
 	}
 	add("delivered", at)
+	if req.Channel == "sms" { // no opens for SMS; links can still be clicked
+		if p.chance(p.cfg.ClickRate * skew) {
+			add("clicked", at.Add(p.between(time.Second, 2*p.cfg.DeliveryDelayMax+time.Second)))
+		}
+		return
+	}
 	if p.chance(p.cfg.OpenRate * skew) {
 		opened := at.Add(p.between(time.Second, 2*p.cfg.DeliveryDelayMax+time.Second))
 		add("opened", opened)
