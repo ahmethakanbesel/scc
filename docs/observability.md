@@ -41,6 +41,8 @@ runner), never logged and returned. The marketer's brief and customer contact de
 | `scc_http_client_request_duration_seconds` | histogram | target |
 | `scc_circuit_breaker_state` (0 closed, 1 half-open, 2 open) | gauge | target |
 | `scc_circuit_breaker_transitions_total` | counter | target, to |
+| `scc_circuit_breaker_forced` (1 when forced) | gauge | target, state (`open`, `closed`) |
+| `scc_circuit_breaker_store_errors_total` | counter | target (Valkey unavailable; local fallback used) |
 | Database connection pools: in use, idle, waiting | gauge | db |
 | Go runtime and process collectors | — | — |
 

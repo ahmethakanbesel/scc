@@ -287,8 +287,8 @@ status with backoff and requests the snapshot again if it is missing or stuck.
 already holds the work durably retries, and the work is idempotent (`as_of` is fixed, so a re-run gives
 the same members).
 
-**Consequences.** Valkey holds nothing we can't afford to lose: rate limiter state, live-update
-messages, preview cache.
+**Consequences.** Valkey holds nothing we can't afford to lose: rate limiter state, circuit breaker
+state (processes fall back to local breakers), live-update messages, preview cache.
 
 ## 14. River behind our own job interface
 
@@ -332,8 +332,21 @@ consecutive failures or a high failure rate and lets a few test requests through
 postponed without using up attempts. When the LLM breaker is open, the composer fails fast and the
 marketer can write content by hand.
 
+**Shared state in Valkey.** Breaker state is shared by every sender process through
+`gobreaker`'s `DistributedCircuitBreaker` with our Valkey implementation of its `SharedDataStore`
+(`Lock`, `Unlock`, `GetData`, `SetData`). One process noticing an outage stops all of them, and only the
+process holding the lock sends the test requests that decide whether to close the breaker.
+- Key: `scc:breaker:{tenant}:{provider}:{channel}`; the lock is `SET NX PX` (`BREAKER_LOCK_TTL`), the
+  state has a TTL (`BREAKER_STATE_TTL`).
+- If Valkey is unavailable, each process falls back to its own in-memory breaker; losing the shared
+  state only resets breakers to closed.
+- Admins can force a breaker open (for example during a provider incident) or closed, from settings.
+  Forced states are audited and shown on the dashboard.
+- PostHog keeps the health of its CDP functions the same way (HogWatcher: a token bucket and state per
+  function in Redis/Valkey, with a lock and forced states).
+
 **Consequences.** A 401/403 pauses the campaign and raises an alert; a breaker can't fix credentials.
-Breaker state is per process (shared state in Valkey would be overkill here) and shown on the dashboard.
+Breaker state is shown on the dashboard. Each provider call costs one or two Valkey round trips.
 
 ## 17. Idempotency keys and optimistic locking
 

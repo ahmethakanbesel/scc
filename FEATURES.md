@@ -168,6 +168,9 @@ provider and shows delivery status live.
   - **Systemic** (401/403, invalid sender account): the campaign is paused and an alert is shown.
 - [ ] A circuit breaker per provider and channel stops calls while the provider is failing. Messages are
       postponed without using up attempts and resume when the breaker closes.
+- [ ] Breaker state is shared by every sender process through Valkey, and only one process sends the
+      test requests. Without Valkey, each process falls back to a local breaker.
+- [ ] Admins can force a breaker open or closed (audited); the dashboard shows forced states.
 - [ ] Each message has a maximum number of attempts and a total deadline. After that it is marked `dead`.
 - [ ] A running send can be paused, resumed and cancelled.
 - [ ] No message is ever sent twice to the same customer on the same channel for the same campaign.
@@ -302,7 +305,6 @@ provider and shows delivery status live.
 | Turkish suffix filters (`{{ city \| locative }}`) | Content phrases around placeholders instead; filters need hand-written forms and name rules with edge cases |
 | Limits on messages per customer (frequency capping) | Not asked for |
 | SMS segment counting (GSM-7 / UCS-2) | The case defines the limit as 160 characters |
-| Shared circuit breaker state across sender replicas | Each process keeps its own state; enough for this scale |
 | Our own job queue implementation | River sits behind an interface; our own version is a stretch goal |
 | Prometheus and Grafana in Compose | Metrics are exposed; collecting them is left to the environment |
 | Per-tenant custom customer fields | Needs a per-tenant catalog and ClickHouse `Map`/`JSON` columns; the LLM schema becomes per tenant |

@@ -37,8 +37,8 @@ flowchart LR
 | **seed** | One-shot: customers, events, consent, users and roles | — | — |
 | **web** | Caddy serving the Vue build and forwarding `/api` | — | Browser |
 
-Valkey holds only data we can lose: the per-channel rate limiter, live-update messages and the
-preview cache.
+Valkey holds only data we can lose: the per-channel rate limiter, circuit breaker state (sender
+processes fall back to local breakers), live-update messages and the preview cache.
 
 ## Main flows
 
@@ -187,7 +187,7 @@ requested again by the sender; the fixed `as_of` makes the re-run produce the sa
 | Double clicks and repeated requests | `Idempotency-Key` on state-changing endpoints; conditional state updates |
 | Simultaneous edits | Optimistic locking with a `version` column (409 on conflict) |
 | Temporary failures | Exponential backoff with random spread; `Retry-After`; durable River jobs |
-| Provider outage | Circuit breaker per provider and channel; jobs postponed without using attempts |
+| Provider outage | Circuit breaker per provider and channel, state shared in Valkey; jobs postponed without using attempts; admins can force it open or closed |
 | Bad credentials | Systemic error class: dispatch paused, alert shown |
 | Rate limit (100/s per channel) | GCRA limiter in Valkey shared by all workers |
 | Lost work between services | The durable caller (sender's River job) retries idempotent calls |

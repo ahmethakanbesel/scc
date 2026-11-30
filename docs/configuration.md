@@ -46,6 +46,9 @@ In the tables below, **Default** is the `dev` value; the **Stage** column lists 
 | `BREAKER_MIN_REQUESTS` | `20` | | …once at least this many requests were made |
 | `BREAKER_OPEN_TIMEOUT` | `30s` | test `500ms` | How long it stays open before testing again |
 | `BREAKER_HALF_OPEN_REQUESTS` | `3` | | Test requests before it closes |
+| `BREAKER_SHARED` | `true` | | Share breaker state through Valkey; `false` keeps it per process |
+| `BREAKER_STATE_TTL` | `24h` | | Shared state expires after this |
+| `BREAKER_LOCK_TTL` | `2s` | | Lock held while updating shared state |
 
 ## Infrastructure clients
 
