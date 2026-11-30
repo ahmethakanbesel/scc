@@ -1,0 +1,12 @@
+.git
+bin
+node_modules
+web/node_modules
+web/dist
+prototypes
+.impeccable
+docs
+ai-sessions
+.env
+.env.*
+case.txt

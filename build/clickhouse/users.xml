@@ -1,0 +1,24 @@
+<!-- Users for segmentation (DECISIONS.md, 3 and 6). Grants are applied by the segmentation migrations. -->
+<clickhouse>
+  <users>
+    <scc_writer>
+      <password from_env="SCC_WRITER_PASSWORD"/>
+      <networks><ip>::/0</ip></networks>
+      <profile>default</profile>
+      <quota>default</quota>
+      <access_management>1</access_management>
+    </scc_writer>
+    <scc_reader>
+      <password from_env="SCC_READER_PASSWORD"/>
+      <networks><ip>::/0</ip></networks>
+      <profile>readonly_rules</profile>
+      <quota>default</quota>
+      <allow_databases><database>scc</database></allow_databases>
+    </scc_reader>
+  </users>
+  <profiles>
+    <readonly_rules>
+      <readonly>2</readonly>
+    </readonly_rules>
+  </profiles>
+</clickhouse>

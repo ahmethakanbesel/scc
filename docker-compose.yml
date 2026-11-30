@@ -1,0 +1,153 @@
+# Smart Campaign Composer: `docker compose up` (or `make up`) starts everything.
+name: scc
+
+x-go: &go
+  restart: unless-stopped
+  env_file:
+    - path: .env
+      required: false
+  healthcheck:
+    test: ["CMD", "/app", "healthcheck"]
+    interval: 5s
+    timeout: 3s
+    retries: 20
+    start_period: 5s
+
+x-build: &build
+  context: .
+  dockerfile: build/Dockerfile
+  args: &build-args
+    COMMIT: ${COMMIT:-unknown}
+    BUILT_AT: ${BUILT_AT:-unknown}
+
+services:
+  postgres:
+    image: postgres:18-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: postgres
+      POSTGRES_PASSWORD: postgres
+      SCC_OWNER_PASSWORD: scc
+      SCC_APP_PASSWORD: scc
+    volumes:
+      - postgres:/var/lib/postgresql
+      - ./build/postgres/init.sh:/docker-entrypoint-initdb.d/init.sh:ro
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -h 127.0.0.1 -U postgres -d sender"]
+      interval: 2s
+      timeout: 3s
+      retries: 30
+    ports: ["127.0.0.1:5432:5432"]
+
+  clickhouse:
+    image: clickhouse/clickhouse-server:26.8
+    restart: unless-stopped
+    environment:
+      CLICKHOUSE_DB: scc
+      CLICKHOUSE_USER: admin
+      CLICKHOUSE_PASSWORD: admin
+      CLICKHOUSE_DEFAULT_ACCESS_MANAGEMENT: "1"
+      SCC_WRITER_PASSWORD: scc
+      SCC_READER_PASSWORD: scc
+    volumes:
+      - clickhouse:/var/lib/clickhouse
+      - ./build/clickhouse/users.xml:/etc/clickhouse-server/users.d/scc.xml:ro
+    ulimits:
+      nofile: { soft: 262144, hard: 262144 }
+    healthcheck:
+      test: ["CMD", "clickhouse-client", "--user", "admin", "--password", "admin", "-q", "SELECT 1"]
+      interval: 2s
+      timeout: 3s
+      retries: 30
+    ports: ["127.0.0.1:8123:8123", "127.0.0.1:9000:9000"]
+
+  valkey:
+    image: valkey/valkey:9.2-alpine
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD", "valkey-cli", "ping"]
+      interval: 2s
+      timeout: 3s
+      retries: 30
+
+  api-migrate:
+    image: scc-api:${TAG:-dev}
+    build: { <<: *build, args: { <<: *build-args, BINARY: api } }
+    command: ["migrate"]
+    restart: "no"
+    depends_on:
+      postgres: { condition: service_healthy }
+
+  sender-migrate:
+    image: scc-sender:${TAG:-dev}
+    build: { <<: *build, args: { <<: *build-args, BINARY: sender } }
+    command: ["migrate"]
+    restart: "no"
+    depends_on:
+      postgres: { condition: service_healthy }
+
+  segmentation-migrate:
+    image: scc-segmentation:${TAG:-dev}
+    build: { <<: *build, args: { <<: *build-args, BINARY: segmentation } }
+    command: ["migrate"]
+    restart: "no"
+    depends_on:
+      clickhouse: { condition: service_healthy }
+
+  api:
+    <<: *go
+    image: scc-api:${TAG:-dev}
+    build: { <<: *build, args: { <<: *build-args, BINARY: api } }
+    depends_on:
+      api-migrate: { condition: service_completed_successfully }
+      valkey: { condition: service_healthy }
+      mockllm: { condition: service_healthy }
+    ports: ["127.0.0.1:8081:8080"]
+
+  sender:
+    <<: *go
+    image: scc-sender:${TAG:-dev}
+    build: { <<: *build, args: { <<: *build-args, BINARY: sender } }
+    depends_on:
+      sender-migrate: { condition: service_completed_successfully }
+      valkey: { condition: service_healthy }
+
+  segmentation:
+    <<: *go
+    image: scc-segmentation:${TAG:-dev}
+    build: { <<: *build, args: { <<: *build-args, BINARY: segmentation } }
+    depends_on:
+      segmentation-migrate: { condition: service_completed_successfully }
+      valkey: { condition: service_healthy }
+
+  mockprovider:
+    <<: *go
+    image: scc-mockprovider:${TAG:-dev}
+    build: { <<: *build, args: { <<: *build-args, BINARY: mockprovider } }
+
+  mockllm:
+    <<: *go
+    image: scc-mockllm:${TAG:-dev}
+    build: { <<: *build, args: { <<: *build-args, BINARY: mockllm } }
+
+  simulator:
+    <<: *go
+    image: scc-simulator:${TAG:-dev}
+    build: { <<: *build, args: { <<: *build-args, BINARY: simulator } }
+    depends_on:
+      seed: { condition: service_completed_successfully }
+
+  seed:
+    image: scc-seed:${TAG:-dev}
+    build: { <<: *build, args: { <<: *build-args, BINARY: seed } }
+    restart: "no"
+    env_file:
+      - path: .env
+        required: false
+    depends_on:
+      api: { condition: service_healthy }
+      segmentation: { condition: service_healthy }
+
+volumes:
+  postgres:
+  clickhouse:
