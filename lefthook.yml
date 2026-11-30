@@ -13,7 +13,7 @@ pre-commit:
       run: bin/golangci-lint run --new-from-rev=HEAD ./...
     - name: vendor
       glob: "{go.mod,go.sum}"
-      run: GOFLAGS= go mod vendor && git diff --exit-code -- vendor
+      run: d=$(mktemp -d) && GOFLAGS= go mod vendor -o "$d/vendor" && diff -rq "$d/vendor" vendor
     - name: config-docs
       glob: "{internal/**/config.go,internal/platform/config/*.go,docs/configuration.md,.env.example}"
       run: GOFLAGS=-mod=vendor go run ./tools/configdocs -check
