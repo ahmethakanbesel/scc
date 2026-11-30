@@ -335,21 +335,29 @@ consecutive failures or a high failure rate and lets a few test requests through
 postponed without using up attempts. When the LLM breaker is open, the composer fails fast and the
 marketer can write content by hand.
 
-**Shared state in Valkey.** Breaker state is shared by every sender process through
-`gobreaker`'s `DistributedCircuitBreaker` with our Valkey implementation of its `SharedDataStore`
-(`Lock`, `Unlock`, `GetData`, `SetData`). One process noticing an outage stops all of them, and only the
-process holding the lock sends the test requests that decide whether to close the breaker.
-- Key: `scc:breaker:{tenant}:{provider}:{channel}`; the lock is `SET NX PX` (`BREAKER_LOCK_TTL`), the
-  state has a TTL (`BREAKER_STATE_TTL`).
-- If Valkey is unavailable, each process falls back to its own in-memory breaker; losing the shared
-  state only resets breakers to closed.
-- Admins can force a breaker open (for example during a provider incident) or closed, from settings.
-  Forced states are audited and shown on the dashboard.
+**Shared state in Valkey.** Every sender process runs a local `gobreaker` breaker per channel and
+shares its state through Valkey, so one process noticing an outage stops all of them:
+- When a local breaker opens, it writes `scc:breaker:{channel}:open_until` (expiring after
+  `BREAKER_OPEN_TIMEOUT`). Every process reads it (cached for 250 ms) before calling the provider and
+  postpones the message while it is set.
+- In half-open state a process must take `scc:breaker:{channel}:probe` (`SET NX`) before sending a test
+  request, so only one process tests the provider at a time.
+- If Valkey is unavailable, each process keeps working with its own breaker; losing the shared state
+  only resets breakers to closed.
+- Admins can force a breaker open (for example during a provider incident) or closed
+  (`scc:breaker:{channel}:mode`). Forced states are audited and shown on the dashboard.
+- Breakers are per provider and channel, not per tenant: every tenant uses the same provider account in
+  the demo.
 - PostHog keeps the health of its CDP functions the same way (HogWatcher: a token bucket and state per
   function in Redis/Valkey, with a lock and forced states).
 
+*Why not `gobreaker`'s `DistributedCircuitBreaker`:* its `Execute` holds the shared lock for the whole
+provider call, which would let only one message go out at a time across all workers; 100 messages per
+second per channel isn't possible that way. Sharing only the open state keeps calls parallel.
+
 **Consequences.** A 401/403 pauses the campaign and raises an alert; a breaker can't fix credentials.
-Breaker state is shown on the dashboard. Each provider call costs one or two Valkey round trips.
+Breaker state is shown on the dashboard. A provider call costs at most one Valkey read every 250 ms
+per process.
 
 ## 17. Idempotency keys and optimistic locking
 

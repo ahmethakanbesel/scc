@@ -103,7 +103,8 @@ sequenceDiagram
         P-->>D: accepted / 429 / 5xx / 4xx
         P-->>D: callback: delivered / failed / opened / clicked
     end
-    D-->>A: stats (Valkey pub/sub) → SSE to browser
+    A->>D: GET /dispatches/{id} every second while the dashboard is open
+    A-->>M: server-sent events (counts computed from the messages)
 ```
 
 ### 4. Pause, resume, cancel
@@ -333,9 +334,8 @@ lists the global tables explicitly; any other table without row-level security f
 | `messages` | Unique `(tenant_id, dispatch_id, customer_id, channel)`; rendered content, contact, variant, language, status, skip reason, attempts, generation, `admitted_at` |
 | `delivery_backlog` | Global: `(channel, tenant_id, last_served_at)`, tenants with messages waiting for the feeder |
 | `message_attempts` | One row per provider call: code, error class, duration |
-| `provider_events` | Callbacks, unique provider event id |
+| `provider_events` | Callbacks, unique provider event id; applied when they arrive (status only moves forward) |
 | `suppressions` | `(tenant_id, customer_id, channel)`: opt-outs from unsubscribe links and SMS keywords, checked before every provider call |
-| `dispatch_stats` | Counters per dispatch × channel × variant × language |
 | `river_*` | River's own tables |
 
 **segmentation (ClickHouse)**
