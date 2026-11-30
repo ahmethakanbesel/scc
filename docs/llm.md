@@ -77,6 +77,20 @@ weight 100. The segment format is in [segment-rules.md](segment-rules.md).
 The email is assembled from these fields into a fixed layout (tables, inline styles, unsubscribe link in
 the footer). Claude never writes the layout. The SMS opt-out text is appended automatically.
 
+### Turkish case suffixes
+
+A suffix after a placeholder is correct for some customers and wrong for others (`{{ city }}'da` gives
+İstanbul'da but also İzmir'da). The content prompt tells Claude to phrase around placeholders:
+
+| Not allowed | Allowed |
+|---|---|
+| `{{ first_name }}'e özel %30 indirim` | `{{ first_name }}, sana özel %30 indirim` |
+| `{{ city }}'daki mağazalarımızda` | `Şehrin: {{ city }}. Mağazalarımızda…` or no city at all |
+| `{{ last_cart_product }}'ı unutma` | `Sepetindeki ürün seni bekliyor: {{ last_cart_product }}` |
+
+The validator rejects Turkish content in which a placeholder is directly followed by an apostrophe
+(`'` or `’`) or a letter, and the retry message says which placeholder to rephrase around.
+
 ## Checking loop
 
 ```
@@ -95,7 +109,8 @@ reply ──► extract ──► parse ──► JSON Schema ──► decode �
 5. **Domain checks:**
    - Plan: rule checking in segmentation (`POST /rules/validate`), business rules in `campaign`.
    - Content: character limits with every variable at its maximum length (`personalize.MaxRenderedLen`),
-     only catalog placeholders, valid Liquid syntax, HTML allowed-tag list for the email body.
+     only catalog placeholders, valid Liquid syntax, HTML allowed-tag list for the email body, and no
+     suffix attached to a placeholder (see below).
 6. **Retry:** a follow-up user message lists the errors with their paths and asks for a corrected reply.
 7. **Stop reasons:** `refusal` and `max_tokens` are checked before parsing and reported separately.
 

@@ -225,6 +225,19 @@ length unpredictable and add risk.
 **Consequences.** Every variable has a maximum length; longer values are cut at a word boundary. Length
 limits are checked with every variable at its maximum.
 
+**Turkish case suffixes.** A suffix written after a placeholder (`{{ city }}'da`, `{{ first_name }}'e`)
+is right for some customers and wrong for others (İstanbul'da but İzmir'de), because Turkish suffixes
+follow vowel harmony, buffer letters and consonant hardening. Content may therefore **never attach a
+suffix to a placeholder**: the prompt tells Claude to phrase around placeholders
+("{{ first_name }}, sepetin seni bekliyor"), and the validator rejects Turkish content in which a
+placeholder is directly followed by an apostrophe or a letter. This never produces wrong Turkish, at
+the cost of slightly less natural sentences.
+
+*Alternatives:* suffix filters (`{{ city | locative }}`) with hand-written forms for the closed city
+list and rules for names (natural Turkish, but edge cases with foreign names, and impossible for
+product names and numbers); generating a message per recipient with the LLM (rejected: it would send
+customer data to the LLM). Suffix filters are future work.
+
 ## 12. Freezing and fan-out: the sender pulls pages; idempotency instead of a distributed transaction
 
 **Decision.** When a send starts, the sender asks segmentation to freeze the segment (idempotent by

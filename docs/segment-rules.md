@@ -49,7 +49,8 @@ and, where needed, a formatter that depends on the language.
 | `expiry_date` | campaign | 12 | 7 Aralık / Dec 7 |
 | `link` | system, per message | 21 | `https://s.demo/a1B2c3` |
 
-Email address and phone number are never available in content.
+Email address and phone number are never available in content. In Turkish content no suffix may be
+attached to a placeholder (see [llm.md](llm.md#turkish-case-suffixes)).
 
 ## Rule format
 

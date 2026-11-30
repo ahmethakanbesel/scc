@@ -91,6 +91,9 @@ provider and shows delivery status live.
 - [ ] Available variables: `first_name`, `last_name`, `city`, `last_cart_product`, `last_cart_price`,
       `cart_item_count`, `loyalty_tier`, `discount`, `coupon_code`, `expiry_date`, `link`.
       Email address and phone number can never be used in content.
+- [ ] Turkish case suffixes are never attached to a placeholder. Content in which a placeholder is
+      directly followed by an apostrophe or a letter (`{{ city }}'da`) is rejected, and the retry asks
+      Claude to rephrase around the placeholder.
 - [ ] Every piece is checked against the limits. Failed pieces are retried with the errors, then marked
       for manual editing.
 - [ ] A single piece can be regenerated or edited by hand. The email body is edited in a rich-text editor
@@ -236,6 +239,7 @@ provider and shows delivery status live.
 | Saved segments with periodic refresh | Every campaign starts from a new brief; on-demand evaluation fits this flow |
 | Automatic A/B winner selection | Needs a test phase and a second send phase |
 | Unique coupon codes per customer | Needs a code pool and assignment without reuse |
+| Turkish suffix filters (`{{ city \| locative }}`) | Content phrases around placeholders instead; filters need hand-written forms and name rules with edge cases |
 | Limits on messages per customer (frequency capping) | Not asked for |
 | SMS segment counting (GSM-7 / UCS-2) | The case defines the limit as 160 characters |
 | Shared circuit breaker state across sender replicas | Each process keeps its own state; enough for this scale |
