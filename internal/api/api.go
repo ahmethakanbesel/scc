@@ -3,11 +3,8 @@ package api
 
 import (
 	"context"
-	"errors"
 	"sync"
 	"time"
-
-	"github.com/google/uuid"
 
 	"github.com/ahmethakanbesel/smart-campaign-composer/internal/api/auth"
 	"github.com/ahmethakanbesel/smart-campaign-composer/internal/api/campaign"
@@ -17,13 +14,13 @@ import (
 	"github.com/ahmethakanbesel/smart-campaign-composer/internal/api/llm/recorder"
 	"github.com/ahmethakanbesel/smart-campaign-composer/internal/api/pgstore"
 	"github.com/ahmethakanbesel/smart-campaign-composer/internal/api/segclient"
+	"github.com/ahmethakanbesel/smart-campaign-composer/internal/api/senderclient"
 	"github.com/ahmethakanbesel/smart-campaign-composer/internal/api/settings"
 	"github.com/ahmethakanbesel/smart-campaign-composer/internal/platform/config"
 	"github.com/ahmethakanbesel/smart-campaign-composer/internal/platform/httpx"
 	"github.com/ahmethakanbesel/smart-campaign-composer/internal/platform/internaltoken"
 	"github.com/ahmethakanbesel/smart-campaign-composer/internal/platform/pg"
 	"github.com/ahmethakanbesel/smart-campaign-composer/internal/platform/run"
-	"github.com/ahmethakanbesel/smart-campaign-composer/internal/platform/tenant"
 )
 
 // New builds the service's components.
@@ -56,10 +53,14 @@ func New(ctx context.Context, cfg *Config, env run.Env) ([]run.Component, error)
 	}}
 
 	settingsStore := pgstore.NewSettingsStore(db)
-	campaigns := campaign.NewService(pgstore.NewCampaignStore(db), comp.get, settingsStore, noSender{},
-		pgstore.NewAuditStore(db, env.Log), cfg.LLMMaxConcurrency, now)
+	sender, err := senderclient.New(cfg.SenderURL, signer, cfg.ClientTimeout, settingsStore, now)
+	if err != nil {
+		return nil, err
+	}
+	audit := pgstore.NewAuditStore(db, env.Log)
+	campaigns := campaign.NewService(pgstore.NewCampaignStore(db), comp.get, settingsStore, sender, audit, cfg.LLMMaxConcurrency, now)
 	authSvc := auth.NewService(pgstore.NewAuthStore(db), cfg.SessionTTL, now)
-	srv := httpapi.New(authSvc, campaigns, settings.NewService(settingsStore), seg, httpapi.Options{
+	srv := httpapi.New(authSvc, campaigns, settings.NewService(settingsStore), seg, sender, audit, httpapi.Options{
 		CookieSecure: cfg.CookieSecure, AllowScenario: env.Stage != config.Prod,
 	}, env.Log)
 
@@ -90,13 +91,4 @@ func (l *lazyComposer) get(ctx context.Context) (campaign.Composer, error) {
 	}
 	l.c = c
 	return c, nil
-}
-
-// noSender is used until the sender client is wired.
-type noSender struct{}
-
-var errNoSender = errors.New("sender is not configured")
-
-func (noSender) Dispatch(context.Context, tenant.ID, *campaign.Campaign) (uuid.UUID, error) {
-	return uuid.Nil, errNoSender
 }

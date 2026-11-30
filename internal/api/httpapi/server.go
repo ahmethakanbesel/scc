@@ -16,6 +16,7 @@ import (
 	"github.com/ahmethakanbesel/smart-campaign-composer/internal/api/campaign"
 	"github.com/ahmethakanbesel/smart-campaign-composer/internal/api/composer"
 	"github.com/ahmethakanbesel/smart-campaign-composer/internal/api/segclient"
+	"github.com/ahmethakanbesel/smart-campaign-composer/internal/api/senderclient"
 	"github.com/ahmethakanbesel/smart-campaign-composer/internal/api/settings"
 	api "github.com/ahmethakanbesel/smart-campaign-composer/internal/gen/publicapi"
 	"github.com/ahmethakanbesel/smart-campaign-composer/internal/platform/httpx"
@@ -45,13 +46,15 @@ type Server struct {
 	campaigns *campaign.Service
 	settings  *settings.Service
 	seg       Segmentation
+	sender    Sender
+	audit     campaign.Auditor
 	opts      Options
 	log       *slog.Logger
 }
 
 // New returns the server.
-func New(a *auth.Service, c *campaign.Service, s *settings.Service, seg Segmentation, opts Options, log *slog.Logger) *Server {
-	return &Server{auth: a, campaigns: c, settings: s, seg: seg, opts: opts, log: log}
+func New(a *auth.Service, c *campaign.Service, s *settings.Service, seg Segmentation, sender Sender, audit campaign.Auditor, opts Options, log *slog.Logger) *Server {
+	return &Server{auth: a, campaigns: c, settings: s, seg: seg, sender: sender, audit: audit, opts: opts, log: log}
 }
 
 // Handler returns the HTTP handler.
@@ -77,6 +80,7 @@ func (s *Server) Handler() http.Handler {
 func (s *Server) writeError(w http.ResponseWriter, r *http.Request, err error) {
 	var statusErr *campaign.StatusError
 	var invalidSettings *settings.InvalidError
+	var senderErr *senderclient.StatusError
 	switch {
 	case errors.Is(err, auth.ErrNoSession):
 		httpx.WriteError(w, http.StatusUnauthorized, "unauthenticated", nil)
@@ -92,6 +96,10 @@ func (s *Server) writeError(w http.ResponseWriter, r *http.Request, err error) {
 		httpx.WriteError(w, http.StatusConflict, "invalid_status", map[string]any{"action": statusErr.Action, "status": statusErr.Status})
 	case errors.As(err, &invalidSettings):
 		httpx.WriteError(w, http.StatusUnprocessableEntity, "settings_invalid", map[string]any{"codes": invalidSettings.Codes})
+	case errors.Is(err, errNotLaunched):
+		httpx.WriteError(w, http.StatusConflict, "not_launched", nil)
+	case errors.As(err, &senderErr):
+		httpx.WriteError(w, senderErr.Status, senderErr.Code, nil)
 	case errors.Is(err, context.DeadlineExceeded):
 		httpx.WriteError(w, http.StatusGatewayTimeout, "upstream_timeout", nil)
 	default:

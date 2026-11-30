@@ -24,6 +24,48 @@ import (
 	openapi_types "github.com/oapi-codegen/runtime/types"
 )
 
+// Defines values for BreakerMode.
+const (
+	BreakerModeAuto   BreakerMode = "auto"
+	BreakerModeClosed BreakerMode = "closed"
+	BreakerModeOpen   BreakerMode = "open"
+)
+
+// Valid indicates whether the value is a known member of the BreakerMode enum.
+func (e BreakerMode) Valid() bool {
+	switch e {
+	case BreakerModeAuto:
+		return true
+	case BreakerModeClosed:
+		return true
+	case BreakerModeOpen:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for BreakerState.
+const (
+	BreakerStateClosed   BreakerState = "closed"
+	BreakerStateHalfOpen BreakerState = "half_open"
+	BreakerStateOpen     BreakerState = "open"
+)
+
+// Valid indicates whether the value is a known member of the BreakerState enum.
+func (e BreakerState) Valid() bool {
+	switch e {
+	case BreakerStateClosed:
+		return true
+	case BreakerStateHalfOpen:
+		return true
+	case BreakerStateOpen:
+		return true
+	default:
+		return false
+	}
+}
+
 // Defines values for CampaignStatus.
 const (
 	Approved  CampaignStatus = "approved"
@@ -210,6 +252,62 @@ func (e SettingsFallbackLanguage) Valid() bool {
 	}
 }
 
+// Defines values for SetBreakerJSONBodyMode.
+const (
+	SetBreakerJSONBodyModeAuto   SetBreakerJSONBodyMode = "auto"
+	SetBreakerJSONBodyModeClosed SetBreakerJSONBodyMode = "closed"
+	SetBreakerJSONBodyModeOpen   SetBreakerJSONBodyMode = "open"
+)
+
+// Valid indicates whether the value is a known member of the SetBreakerJSONBodyMode enum.
+func (e SetBreakerJSONBodyMode) Valid() bool {
+	switch e {
+	case SetBreakerJSONBodyModeAuto:
+		return true
+	case SetBreakerJSONBodyModeClosed:
+		return true
+	case SetBreakerJSONBodyModeOpen:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for ControlDispatchParamsAction.
+const (
+	Cancel ControlDispatchParamsAction = "cancel"
+	Pause  ControlDispatchParamsAction = "pause"
+	Resume ControlDispatchParamsAction = "resume"
+)
+
+// Valid indicates whether the value is a known member of the ControlDispatchParamsAction enum.
+func (e ControlDispatchParamsAction) Valid() bool {
+	switch e {
+	case Cancel:
+		return true
+	case Pause:
+		return true
+	case Resume:
+		return true
+	default:
+		return false
+	}
+}
+
+// Breaker defines model for Breaker.
+type Breaker struct {
+	Channel   string       `json:"channel"`
+	Mode      BreakerMode  `json:"mode"`
+	OpenUntil *time.Time   `json:"open_until,omitempty"`
+	State     BreakerState `json:"state"`
+}
+
+// BreakerMode defines model for Breaker.Mode.
+type BreakerMode string
+
+// BreakerState defines model for Breaker.State.
+type BreakerState string
+
 // Campaign defines model for Campaign.
 type Campaign struct {
 	ApprovedAt *time.Time `json:"approved_at,omitempty"`
@@ -292,6 +390,9 @@ type CreateCampaignRequest struct {
 	Brief string `json:"brief"`
 }
 
+// Dispatch The sender's view of a launched campaign (contracts/sender.yaml, Dispatch)
+type Dispatch map[string]any
+
 // Error defines model for Error.
 type Error struct {
 	Code   string          `json:"code"`
@@ -345,6 +446,20 @@ type Membership struct {
 	Role       Role      `json:"role"`
 	TenantName string    `json:"tenant_name"`
 	TenantSlug string    `json:"tenant_slug"`
+}
+
+// Message defines model for Message.
+type Message struct {
+	Attempts   int                `json:"attempts"`
+	Channel    string             `json:"channel"`
+	CustomerId uint64             `json:"customer_id"`
+	Id         openapi_types.UUID `json:"id"`
+	Language   string             `json:"language"`
+	LastError  *string            `json:"last_error,omitempty"`
+	SkipReason *string            `json:"skip_reason,omitempty"`
+	Status     string             `json:"status"`
+	UpdatedAt  time.Time          `json:"updated_at"`
+	Variant    string             `json:"variant"`
 }
 
 // Piece defines model for Piece.
@@ -472,6 +587,14 @@ type MockScenario = string
 // Tenant defines model for Tenant.
 type Tenant = string
 
+// SetBreakerJSONBody defines body for SetBreaker for application/json ContentType.
+type SetBreakerJSONBody struct {
+	Mode SetBreakerJSONBodyMode `json:"mode"`
+}
+
+// SetBreakerJSONBodyMode defines model for SetBreakerJSONBody.Mode.
+type SetBreakerJSONBodyMode string
+
 // CreateCampaignParams defines parameters for CreateCampaign.
 type CreateCampaignParams struct {
 	IdempotencyKey *IdempotencyKey `json:"Idempotency-Key,omitempty"`
@@ -496,8 +619,33 @@ type GenerateContentParams struct {
 	XMockScenario *MockScenario `json:"X-Mock-Scenario,omitempty"`
 }
 
+// ControlDispatchParams defines parameters for ControlDispatch.
+type ControlDispatchParams struct {
+	IdempotencyKey *IdempotencyKey `json:"Idempotency-Key,omitempty"`
+}
+
+// ControlDispatchParamsAction defines parameters for ControlDispatch.
+type ControlDispatchParamsAction string
+
 // LaunchCampaignParams defines parameters for LaunchCampaign.
 type LaunchCampaignParams struct {
+	IdempotencyKey *IdempotencyKey `json:"Idempotency-Key,omitempty"`
+}
+
+// ListMessagesParams defines parameters for ListMessages.
+type ListMessagesParams struct {
+	Status *[]string           `form:"status,omitempty" json:"status,omitempty"`
+	After  *openapi_types.UUID `form:"after,omitempty" json:"after,omitempty"`
+	Limit  *int                `form:"limit,omitempty" json:"limit,omitempty"`
+}
+
+// RetryMessagesJSONBody defines body for RetryMessages for application/json ContentType.
+type RetryMessagesJSONBody struct {
+	MessageIds []openapi_types.UUID `json:"message_ids"`
+}
+
+// RetryMessagesParams defines parameters for RetryMessages.
+type RetryMessagesParams struct {
 	IdempotencyKey *IdempotencyKey `json:"Idempotency-Key,omitempty"`
 }
 
@@ -506,6 +654,9 @@ type LoginJSONRequestBody = LoginRequest
 
 // UpdateMeJSONRequestBody defines body for UpdateMe for application/json ContentType.
 type UpdateMeJSONRequestBody = MeUpdate
+
+// SetBreakerJSONRequestBody defines body for SetBreaker for application/json ContentType.
+type SetBreakerJSONRequestBody SetBreakerJSONBody
 
 // CreateCampaignJSONRequestBody defines body for CreateCampaign for application/json ContentType.
 type CreateCampaignJSONRequestBody = CreateCampaignRequest
@@ -524,6 +675,9 @@ type UpdatePieceJSONRequestBody = UpdatePieceRequest
 
 // LaunchCampaignJSONRequestBody defines body for LaunchCampaign for application/json ContentType.
 type LaunchCampaignJSONRequestBody = VersionRequest
+
+// RetryMessagesJSONRequestBody defines body for RetryMessages for application/json ContentType.
+type RetryMessagesJSONRequestBody RetryMessagesJSONBody
 
 // UpdatePlanJSONRequestBody defines body for UpdatePlan for application/json ContentType.
 type UpdatePlanJSONRequestBody = UpdatePlanRequest
@@ -549,6 +703,12 @@ type ServerInterface interface {
 	// (PATCH /me)
 	UpdateMe(w http.ResponseWriter, r *http.Request)
 
+	// (GET /t/{tenant}/breakers)
+	ListBreakers(w http.ResponseWriter, r *http.Request, tenant Tenant)
+	// SetBreaker Force a breaker open or closed (admins; audited)
+	// (PUT /t/{tenant}/breakers/{channel})
+	SetBreaker(w http.ResponseWriter, r *http.Request, tenant Tenant, channel Channel)
+
 	// (GET /t/{tenant}/campaigns)
 	ListCampaigns(w http.ResponseWriter, r *http.Request, tenant Tenant)
 	// CreateCampaign Create a campaign from a brief; Claude proposes the plan
@@ -569,9 +729,27 @@ type ServerInterface interface {
 	// UpdatePiece Save a hand-edited piece; it is checked like generated content
 	// (PUT /t/{tenant}/campaigns/{campaign_id}/content/{channel}/{language}/{variant})
 	UpdatePiece(w http.ResponseWriter, r *http.Request, tenant Tenant, campaignId CampaignID, channel Channel, language string, variant string)
+	// GetDispatch Live sending status and numbers
+	// (GET /t/{tenant}/campaigns/{campaign_id}/dispatch)
+	GetDispatch(w http.ResponseWriter, r *http.Request, tenant Tenant, campaignId CampaignID)
+
+	// (POST /t/{tenant}/campaigns/{campaign_id}/dispatch/{action})
+	ControlDispatch(w http.ResponseWriter, r *http.Request, tenant Tenant, campaignId CampaignID, action ControlDispatchParamsAction, params ControlDispatchParams)
 	// LaunchCampaign Hand the approved campaign to the sender, now or at its scheduled time
 	// (POST /t/{tenant}/campaigns/{campaign_id}/launch)
 	LaunchCampaign(w http.ResponseWriter, r *http.Request, tenant Tenant, campaignId CampaignID, params LaunchCampaignParams)
+	// StreamDispatch Server-sent events with the dispatch every second (event `dispatch`)
+	// (GET /t/{tenant}/campaigns/{campaign_id}/live)
+	StreamDispatch(w http.ResponseWriter, r *http.Request, tenant Tenant, campaignId CampaignID)
+	// ListMessages Messages of the send, for example failed recipients
+	// (GET /t/{tenant}/campaigns/{campaign_id}/messages)
+	ListMessages(w http.ResponseWriter, r *http.Request, tenant Tenant, campaignId CampaignID, params ListMessagesParams)
+	// ExportFailed Failed and dead messages as CSV
+	// (GET /t/{tenant}/campaigns/{campaign_id}/messages.csv)
+	ExportFailed(w http.ResponseWriter, r *http.Request, tenant Tenant, campaignId CampaignID)
+
+	// (POST /t/{tenant}/campaigns/{campaign_id}/messages/retry)
+	RetryMessages(w http.ResponseWriter, r *http.Request, tenant Tenant, campaignId CampaignID, params RetryMessagesParams)
 	// UpdatePlan Replace the plan after manual edits; content becomes out of date
 	// (PUT /t/{tenant}/campaigns/{campaign_id}/plan)
 	UpdatePlan(w http.ResponseWriter, r *http.Request, tenant Tenant, campaignId CampaignID)
@@ -645,6 +823,67 @@ func (siw *ServerInterfaceWrapper) UpdateMe(w http.ResponseWriter, r *http.Reque
 
 	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		siw.Handler.UpdateMe(w, r)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// ListBreakers operation middleware
+func (siw *ServerInterfaceWrapper) ListBreakers(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "tenant" -------------
+	var tenant Tenant
+
+	err = runtime.BindStyledParameterWithOptions("simple", "tenant", r.PathValue("tenant"), &tenant, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "tenant", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.ListBreakers(w, r, tenant)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// SetBreaker operation middleware
+func (siw *ServerInterfaceWrapper) SetBreaker(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "tenant" -------------
+	var tenant Tenant
+
+	err = runtime.BindStyledParameterWithOptions("simple", "tenant", r.PathValue("tenant"), &tenant, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "tenant", Err: err})
+		return
+	}
+
+	// ------------- Path parameter "channel" -------------
+	var channel Channel
+
+	err = runtime.BindStyledParameterWithOptions("simple", "channel", r.PathValue("channel"), &channel, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "channel", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.SetBreaker(w, r, tenant, channel)
 	}))
 
 	for _, middleware := range siw.HandlerMiddlewares {
@@ -1023,6 +1262,109 @@ func (siw *ServerInterfaceWrapper) UpdatePiece(w http.ResponseWriter, r *http.Re
 	handler.ServeHTTP(w, r)
 }
 
+// GetDispatch operation middleware
+func (siw *ServerInterfaceWrapper) GetDispatch(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "tenant" -------------
+	var tenant Tenant
+
+	err = runtime.BindStyledParameterWithOptions("simple", "tenant", r.PathValue("tenant"), &tenant, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "tenant", Err: err})
+		return
+	}
+
+	// ------------- Path parameter "campaign_id" -------------
+	var campaignId CampaignID
+
+	err = runtime.BindStyledParameterWithOptions("simple", "campaign_id", r.PathValue("campaign_id"), &campaignId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "uuid", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "campaign_id", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.GetDispatch(w, r, tenant, campaignId)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// ControlDispatch operation middleware
+func (siw *ServerInterfaceWrapper) ControlDispatch(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "tenant" -------------
+	var tenant Tenant
+
+	err = runtime.BindStyledParameterWithOptions("simple", "tenant", r.PathValue("tenant"), &tenant, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "tenant", Err: err})
+		return
+	}
+
+	// ------------- Path parameter "campaign_id" -------------
+	var campaignId CampaignID
+
+	err = runtime.BindStyledParameterWithOptions("simple", "campaign_id", r.PathValue("campaign_id"), &campaignId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "uuid", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "campaign_id", Err: err})
+		return
+	}
+
+	// ------------- Path parameter "action" -------------
+	var action ControlDispatchParamsAction
+
+	err = runtime.BindStyledParameterWithOptions("simple", "action", r.PathValue("action"), &action, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "action", Err: err})
+		return
+	}
+
+	// Parameter object where we will unmarshal all parameters from the context
+	var params ControlDispatchParams
+
+	headers := r.Header
+
+	// ------------- Optional header parameter "Idempotency-Key" -------------
+	if valueList, found := headers[http.CanonicalHeaderKey("Idempotency-Key")]; found {
+		var IdempotencyKey IdempotencyKey
+		n := len(valueList)
+		if n != 1 {
+			siw.ErrorHandlerFunc(w, r, &TooManyValuesForParamError{ParamName: "Idempotency-Key", Count: n})
+			return
+		}
+
+		err = runtime.BindStyledParameterWithOptions("simple", "Idempotency-Key", valueList[0], &IdempotencyKey, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationHeader, Explode: false, Required: false, Type: "string", Format: ""})
+		if err != nil {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "Idempotency-Key", Err: err})
+			return
+		}
+
+		params.IdempotencyKey = &IdempotencyKey
+
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.ControlDispatch(w, r, tenant, campaignId, action, params)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
 // LaunchCampaign operation middleware
 func (siw *ServerInterfaceWrapper) LaunchCampaign(w http.ResponseWriter, r *http.Request) {
 
@@ -1073,6 +1415,212 @@ func (siw *ServerInterfaceWrapper) LaunchCampaign(w http.ResponseWriter, r *http
 
 	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		siw.Handler.LaunchCampaign(w, r, tenant, campaignId, params)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// StreamDispatch operation middleware
+func (siw *ServerInterfaceWrapper) StreamDispatch(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "tenant" -------------
+	var tenant Tenant
+
+	err = runtime.BindStyledParameterWithOptions("simple", "tenant", r.PathValue("tenant"), &tenant, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "tenant", Err: err})
+		return
+	}
+
+	// ------------- Path parameter "campaign_id" -------------
+	var campaignId CampaignID
+
+	err = runtime.BindStyledParameterWithOptions("simple", "campaign_id", r.PathValue("campaign_id"), &campaignId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "uuid", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "campaign_id", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.StreamDispatch(w, r, tenant, campaignId)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// ListMessages operation middleware
+func (siw *ServerInterfaceWrapper) ListMessages(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "tenant" -------------
+	var tenant Tenant
+
+	err = runtime.BindStyledParameterWithOptions("simple", "tenant", r.PathValue("tenant"), &tenant, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "tenant", Err: err})
+		return
+	}
+
+	// ------------- Path parameter "campaign_id" -------------
+	var campaignId CampaignID
+
+	err = runtime.BindStyledParameterWithOptions("simple", "campaign_id", r.PathValue("campaign_id"), &campaignId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "uuid", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "campaign_id", Err: err})
+		return
+	}
+
+	// Parameter object where we will unmarshal all parameters from the context
+	var params ListMessagesParams
+
+	// ------------- Optional query parameter "status" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", false, false, "status", r.URL.Query(), &params.Status, runtime.BindQueryParameterOptions{Type: "array", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "status"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "status", Err: err})
+		}
+		return
+	}
+
+	// ------------- Optional query parameter "after" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "after", r.URL.Query(), &params.After, runtime.BindQueryParameterOptions{Type: "string", Format: "uuid"})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "after"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "after", Err: err})
+		}
+		return
+	}
+
+	// ------------- Optional query parameter "limit" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "limit", r.URL.Query(), &params.Limit, runtime.BindQueryParameterOptions{Type: "integer", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "limit"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "limit", Err: err})
+		}
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.ListMessages(w, r, tenant, campaignId, params)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// ExportFailed operation middleware
+func (siw *ServerInterfaceWrapper) ExportFailed(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "tenant" -------------
+	var tenant Tenant
+
+	err = runtime.BindStyledParameterWithOptions("simple", "tenant", r.PathValue("tenant"), &tenant, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "tenant", Err: err})
+		return
+	}
+
+	// ------------- Path parameter "campaign_id" -------------
+	var campaignId CampaignID
+
+	err = runtime.BindStyledParameterWithOptions("simple", "campaign_id", r.PathValue("campaign_id"), &campaignId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "uuid", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "campaign_id", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.ExportFailed(w, r, tenant, campaignId)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// RetryMessages operation middleware
+func (siw *ServerInterfaceWrapper) RetryMessages(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "tenant" -------------
+	var tenant Tenant
+
+	err = runtime.BindStyledParameterWithOptions("simple", "tenant", r.PathValue("tenant"), &tenant, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "tenant", Err: err})
+		return
+	}
+
+	// ------------- Path parameter "campaign_id" -------------
+	var campaignId CampaignID
+
+	err = runtime.BindStyledParameterWithOptions("simple", "campaign_id", r.PathValue("campaign_id"), &campaignId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "uuid", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "campaign_id", Err: err})
+		return
+	}
+
+	// Parameter object where we will unmarshal all parameters from the context
+	var params RetryMessagesParams
+
+	headers := r.Header
+
+	// ------------- Optional header parameter "Idempotency-Key" -------------
+	if valueList, found := headers[http.CanonicalHeaderKey("Idempotency-Key")]; found {
+		var IdempotencyKey IdempotencyKey
+		n := len(valueList)
+		if n != 1 {
+			siw.ErrorHandlerFunc(w, r, &TooManyValuesForParamError{ParamName: "Idempotency-Key", Count: n})
+			return
+		}
+
+		err = runtime.BindStyledParameterWithOptions("simple", "Idempotency-Key", valueList[0], &IdempotencyKey, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationHeader, Explode: false, Required: false, Type: "string", Format: ""})
+		if err != nil {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "Idempotency-Key", Err: err})
+			return
+		}
+
+		params.IdempotencyKey = &IdempotencyKey
+
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.RetryMessages(w, r, tenant, campaignId, params)
 	}))
 
 	for _, middleware := range siw.HandlerMiddlewares {
@@ -1356,6 +1904,14 @@ func HandlerWithOptions(si ServerInterface, options StdHTTPServerOptions) http.H
 	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/t/{tenant}/campaigns/{campaign_id}/approve", wrapper.ApproveCampaign)
 	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/t/{tenant}/campaigns/{campaign_id}/launch", wrapper.LaunchCampaign)
 	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/t/{tenant}/campaigns/{campaign_id}/cancel", wrapper.CancelCampaign)
+	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/t/{tenant}/campaigns/{campaign_id}/dispatch", wrapper.GetDispatch)
+	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/t/{tenant}/campaigns/{campaign_id}/live", wrapper.StreamDispatch)
+	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/t/{tenant}/campaigns/{campaign_id}/dispatch/{action}", wrapper.ControlDispatch)
+	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/t/{tenant}/campaigns/{campaign_id}/messages", wrapper.ListMessages)
+	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/t/{tenant}/campaigns/{campaign_id}/messages.csv", wrapper.ExportFailed)
+	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/t/{tenant}/campaigns/{campaign_id}/messages/retry", wrapper.RetryMessages)
+	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/t/{tenant}/breakers", wrapper.ListBreakers)
+	m.HandleFunc(http.MethodPut+" "+options.BaseURL+"/t/{tenant}/breakers/{channel}", wrapper.SetBreaker)
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/t/{tenant}/settings", wrapper.GetSettings)
 	m.HandleFunc(http.MethodPut+" "+options.BaseURL+"/t/{tenant}/settings", wrapper.UpdateSettings)
 
@@ -1542,6 +2098,88 @@ type UpdateMedefaultJSONResponse struct {
 }
 
 func (response UpdateMedefaultJSONResponse) VisitUpdateMeResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(response.StatusCode)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ListBreakersRequestObject struct {
+	Tenant Tenant `json:"tenant"`
+}
+
+type ListBreakersResponseObject interface {
+	VisitListBreakersResponse(w http.ResponseWriter) error
+}
+
+type ListBreakers200JSONResponse struct {
+	Breakers []Breaker `json:"breakers"`
+}
+
+func (response ListBreakers200JSONResponse) VisitListBreakersResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ListBreakersdefaultJSONResponse struct {
+	Body       Error
+	StatusCode int
+}
+
+func (response ListBreakersdefaultJSONResponse) VisitListBreakersResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(response.StatusCode)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type SetBreakerRequestObject struct {
+	Tenant  Tenant  `json:"tenant"`
+	Channel Channel `json:"channel"`
+	Body    *SetBreakerJSONRequestBody
+}
+
+type SetBreakerResponseObject interface {
+	VisitSetBreakerResponse(w http.ResponseWriter) error
+}
+
+type SetBreaker200JSONResponse Breaker
+
+func (response SetBreaker200JSONResponse) VisitSetBreakerResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type SetBreakerdefaultJSONResponse struct {
+	Body       Error
+	StatusCode int
+}
+
+func (response SetBreakerdefaultJSONResponse) VisitSetBreakerResponse(w http.ResponseWriter) error {
 
 	var buf bytes.Buffer
 	if err := runtime.JSONMarshalWrite(&buf, response.Body); err != nil {
@@ -1944,6 +2582,116 @@ func (response UpdatePiecedefaultJSONResponse) VisitUpdatePieceResponse(w http.R
 	return err
 }
 
+type GetDispatchRequestObject struct {
+	Tenant     Tenant     `json:"tenant"`
+	CampaignId CampaignID `json:"campaign_id"`
+}
+
+type GetDispatchResponseObject interface {
+	VisitGetDispatchResponse(w http.ResponseWriter) error
+}
+
+type GetDispatch200JSONResponse Dispatch
+
+func (response GetDispatch200JSONResponse) VisitGetDispatchResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetDispatch404JSONResponse struct{ ErrorJSONResponse }
+
+func (response GetDispatch404JSONResponse) VisitGetDispatchResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.ErrorJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(404)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetDispatchdefaultJSONResponse struct {
+	Body       Error
+	StatusCode int
+}
+
+func (response GetDispatchdefaultJSONResponse) VisitGetDispatchResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(response.StatusCode)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ControlDispatchRequestObject struct {
+	Tenant     Tenant                      `json:"tenant"`
+	CampaignId CampaignID                  `json:"campaign_id"`
+	Action     ControlDispatchParamsAction `json:"action"`
+	Params     ControlDispatchParams
+}
+
+type ControlDispatchResponseObject interface {
+	VisitControlDispatchResponse(w http.ResponseWriter) error
+}
+
+type ControlDispatch200JSONResponse Dispatch
+
+func (response ControlDispatch200JSONResponse) VisitControlDispatchResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ControlDispatch409JSONResponse struct{ ErrorJSONResponse }
+
+func (response ControlDispatch409JSONResponse) VisitControlDispatchResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.ErrorJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(409)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ControlDispatchdefaultJSONResponse struct {
+	Body       Error
+	StatusCode int
+}
+
+func (response ControlDispatchdefaultJSONResponse) VisitControlDispatchResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(response.StatusCode)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
 type LaunchCampaignRequestObject struct {
 	Tenant     Tenant     `json:"tenant"`
 	CampaignId CampaignID `json:"campaign_id"`
@@ -1989,6 +2737,208 @@ type LaunchCampaigndefaultJSONResponse struct {
 }
 
 func (response LaunchCampaigndefaultJSONResponse) VisitLaunchCampaignResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(response.StatusCode)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type StreamDispatchRequestObject struct {
+	Tenant     Tenant     `json:"tenant"`
+	CampaignId CampaignID `json:"campaign_id"`
+}
+
+type StreamDispatchResponseObject interface {
+	VisitStreamDispatchResponse(w http.ResponseWriter) error
+}
+
+type StreamDispatch200TexteventStreamResponse struct {
+	Body          io.Reader
+	ContentLength int64
+}
+
+func (response StreamDispatch200TexteventStreamResponse) VisitStreamDispatchResponse(w http.ResponseWriter) error {
+
+	w.Header().Set("Content-Type", "text/event-stream")
+	if response.ContentLength != 0 {
+		w.Header().Set("Content-Length", fmt.Sprint(response.ContentLength))
+	}
+	w.WriteHeader(200)
+
+	if closer, ok := response.Body.(io.ReadCloser); ok {
+		defer closer.Close()
+	}
+	flusher, ok := w.(http.Flusher)
+	if !ok {
+		// If w doesn't support flushing, fall back to io.Copy.
+		_, err := io.Copy(w, response.Body)
+		return err
+	}
+	// text/event-stream messages are typically small; use a
+	// modest buffer and flush after each chunk so clients see
+	// events immediately instead of waiting on OS buffering.
+	buf := make([]byte, 4096)
+	for {
+		n, err := response.Body.Read(buf)
+		if n > 0 {
+			if _, writeErr := w.Write(buf[:n]); writeErr != nil {
+				return writeErr
+			}
+			flusher.Flush()
+		}
+		if err != nil {
+			if err == io.EOF {
+				return nil
+			}
+			return err
+		}
+	}
+}
+
+type StreamDispatchdefaultJSONResponse struct {
+	Body       Error
+	StatusCode int
+}
+
+func (response StreamDispatchdefaultJSONResponse) VisitStreamDispatchResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(response.StatusCode)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ListMessagesRequestObject struct {
+	Tenant     Tenant     `json:"tenant"`
+	CampaignId CampaignID `json:"campaign_id"`
+	Params     ListMessagesParams
+}
+
+type ListMessagesResponseObject interface {
+	VisitListMessagesResponse(w http.ResponseWriter) error
+}
+
+type ListMessages200JSONResponse struct {
+	Messages []Message `json:"messages"`
+}
+
+func (response ListMessages200JSONResponse) VisitListMessagesResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ListMessagesdefaultJSONResponse struct {
+	Body       Error
+	StatusCode int
+}
+
+func (response ListMessagesdefaultJSONResponse) VisitListMessagesResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(response.StatusCode)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ExportFailedRequestObject struct {
+	Tenant     Tenant     `json:"tenant"`
+	CampaignId CampaignID `json:"campaign_id"`
+}
+
+type ExportFailedResponseObject interface {
+	VisitExportFailedResponse(w http.ResponseWriter) error
+}
+
+type ExportFailed200TextcsvResponse struct {
+	Body          io.Reader
+	ContentLength int64
+}
+
+func (response ExportFailed200TextcsvResponse) VisitExportFailedResponse(w http.ResponseWriter) error {
+
+	w.Header().Set("Content-Type", "text/csv")
+	if response.ContentLength != 0 {
+		w.Header().Set("Content-Length", fmt.Sprint(response.ContentLength))
+	}
+	w.WriteHeader(200)
+
+	if closer, ok := response.Body.(io.ReadCloser); ok {
+		defer closer.Close()
+	}
+	_, err := io.Copy(w, response.Body)
+	return err
+}
+
+type ExportFaileddefaultJSONResponse struct {
+	Body       Error
+	StatusCode int
+}
+
+func (response ExportFaileddefaultJSONResponse) VisitExportFailedResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(response.StatusCode)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type RetryMessagesRequestObject struct {
+	Tenant     Tenant     `json:"tenant"`
+	CampaignId CampaignID `json:"campaign_id"`
+	Params     RetryMessagesParams
+	Body       *RetryMessagesJSONRequestBody
+}
+
+type RetryMessagesResponseObject interface {
+	VisitRetryMessagesResponse(w http.ResponseWriter) error
+}
+
+type RetryMessages200JSONResponse struct {
+	Queued int `json:"queued"`
+}
+
+func (response RetryMessages200JSONResponse) VisitRetryMessagesResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type RetryMessagesdefaultJSONResponse struct {
+	Body       Error
+	StatusCode int
+}
+
+func (response RetryMessagesdefaultJSONResponse) VisitRetryMessagesResponse(w http.ResponseWriter) error {
 
 	var buf bytes.Buffer
 	if err := runtime.JSONMarshalWrite(&buf, response.Body); err != nil {
@@ -2284,6 +3234,12 @@ type StrictServerInterface interface {
 	// (PATCH /me)
 	UpdateMe(ctx context.Context, request UpdateMeRequestObject) (UpdateMeResponseObject, error)
 
+	// (GET /t/{tenant}/breakers)
+	ListBreakers(ctx context.Context, request ListBreakersRequestObject) (ListBreakersResponseObject, error)
+	// SetBreaker Force a breaker open or closed (admins; audited)
+	// (PUT /t/{tenant}/breakers/{channel})
+	SetBreaker(ctx context.Context, request SetBreakerRequestObject) (SetBreakerResponseObject, error)
+
 	// (GET /t/{tenant}/campaigns)
 	ListCampaigns(ctx context.Context, request ListCampaignsRequestObject) (ListCampaignsResponseObject, error)
 	// CreateCampaign Create a campaign from a brief; Claude proposes the plan
@@ -2304,9 +3260,27 @@ type StrictServerInterface interface {
 	// UpdatePiece Save a hand-edited piece; it is checked like generated content
 	// (PUT /t/{tenant}/campaigns/{campaign_id}/content/{channel}/{language}/{variant})
 	UpdatePiece(ctx context.Context, request UpdatePieceRequestObject) (UpdatePieceResponseObject, error)
+	// GetDispatch Live sending status and numbers
+	// (GET /t/{tenant}/campaigns/{campaign_id}/dispatch)
+	GetDispatch(ctx context.Context, request GetDispatchRequestObject) (GetDispatchResponseObject, error)
+
+	// (POST /t/{tenant}/campaigns/{campaign_id}/dispatch/{action})
+	ControlDispatch(ctx context.Context, request ControlDispatchRequestObject) (ControlDispatchResponseObject, error)
 	// LaunchCampaign Hand the approved campaign to the sender, now or at its scheduled time
 	// (POST /t/{tenant}/campaigns/{campaign_id}/launch)
 	LaunchCampaign(ctx context.Context, request LaunchCampaignRequestObject) (LaunchCampaignResponseObject, error)
+	// StreamDispatch Server-sent events with the dispatch every second (event `dispatch`)
+	// (GET /t/{tenant}/campaigns/{campaign_id}/live)
+	StreamDispatch(ctx context.Context, request StreamDispatchRequestObject) (StreamDispatchResponseObject, error)
+	// ListMessages Messages of the send, for example failed recipients
+	// (GET /t/{tenant}/campaigns/{campaign_id}/messages)
+	ListMessages(ctx context.Context, request ListMessagesRequestObject) (ListMessagesResponseObject, error)
+	// ExportFailed Failed and dead messages as CSV
+	// (GET /t/{tenant}/campaigns/{campaign_id}/messages.csv)
+	ExportFailed(ctx context.Context, request ExportFailedRequestObject) (ExportFailedResponseObject, error)
+
+	// (POST /t/{tenant}/campaigns/{campaign_id}/messages/retry)
+	RetryMessages(ctx context.Context, request RetryMessagesRequestObject) (RetryMessagesResponseObject, error)
 	// UpdatePlan Replace the plan after manual edits; content becomes out of date
 	// (PUT /t/{tenant}/campaigns/{campaign_id}/plan)
 	UpdatePlan(ctx context.Context, request UpdatePlanRequestObject) (UpdatePlanResponseObject, error)
@@ -2469,6 +3443,66 @@ func (sh *strictHandler) UpdateMe(w http.ResponseWriter, r *http.Request) {
 		sh.options.ResponseErrorHandlerFunc(w, r, err)
 	} else if validResponse, ok := response.(UpdateMeResponseObject); ok {
 		if err := validResponse.VisitUpdateMeResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// ListBreakers operation middleware
+func (sh *strictHandler) ListBreakers(w http.ResponseWriter, r *http.Request, tenant Tenant) {
+	var request ListBreakersRequestObject
+
+	request.Tenant = tenant
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.ListBreakers(ctx, request.(ListBreakersRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "ListBreakers")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(ListBreakersResponseObject); ok {
+		if err := validResponse.VisitListBreakersResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// SetBreaker operation middleware
+func (sh *strictHandler) SetBreaker(w http.ResponseWriter, r *http.Request, tenant Tenant, channel Channel) {
+	var request SetBreakerRequestObject
+
+	request.Tenant = tenant
+	request.Channel = channel
+
+	var body SetBreakerJSONRequestBody
+	if err := runtime.BindJSONBody(r, &body); err != nil {
+		sh.options.RequestErrorHandlerFunc(w, r, fmt.Errorf("can't decode JSON body: %w", err))
+		return
+	}
+	request.Body = &body
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.SetBreaker(ctx, request.(SetBreakerRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "SetBreaker")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(SetBreakerResponseObject); ok {
+		if err := validResponse.VisitSetBreakerResponse(w); err != nil {
 			sh.options.ResponseErrorHandlerFunc(w, r, err)
 		}
 	} else if response != nil {
@@ -2708,6 +3742,62 @@ func (sh *strictHandler) UpdatePiece(w http.ResponseWriter, r *http.Request, ten
 	}
 }
 
+// GetDispatch operation middleware
+func (sh *strictHandler) GetDispatch(w http.ResponseWriter, r *http.Request, tenant Tenant, campaignId CampaignID) {
+	var request GetDispatchRequestObject
+
+	request.Tenant = tenant
+	request.CampaignId = campaignId
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.GetDispatch(ctx, request.(GetDispatchRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "GetDispatch")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(GetDispatchResponseObject); ok {
+		if err := validResponse.VisitGetDispatchResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// ControlDispatch operation middleware
+func (sh *strictHandler) ControlDispatch(w http.ResponseWriter, r *http.Request, tenant Tenant, campaignId CampaignID, action ControlDispatchParamsAction, params ControlDispatchParams) {
+	var request ControlDispatchRequestObject
+
+	request.Tenant = tenant
+	request.CampaignId = campaignId
+	request.Action = action
+	request.Params = params
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.ControlDispatch(ctx, request.(ControlDispatchRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "ControlDispatch")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(ControlDispatchResponseObject); ok {
+		if err := validResponse.VisitControlDispatchResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
 // LaunchCampaign operation middleware
 func (sh *strictHandler) LaunchCampaign(w http.ResponseWriter, r *http.Request, tenant Tenant, campaignId CampaignID, params LaunchCampaignParams) {
 	var request LaunchCampaignRequestObject
@@ -2736,6 +3826,123 @@ func (sh *strictHandler) LaunchCampaign(w http.ResponseWriter, r *http.Request, 
 		sh.options.ResponseErrorHandlerFunc(w, r, err)
 	} else if validResponse, ok := response.(LaunchCampaignResponseObject); ok {
 		if err := validResponse.VisitLaunchCampaignResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// StreamDispatch operation middleware
+func (sh *strictHandler) StreamDispatch(w http.ResponseWriter, r *http.Request, tenant Tenant, campaignId CampaignID) {
+	var request StreamDispatchRequestObject
+
+	request.Tenant = tenant
+	request.CampaignId = campaignId
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.StreamDispatch(ctx, request.(StreamDispatchRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "StreamDispatch")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(StreamDispatchResponseObject); ok {
+		if err := validResponse.VisitStreamDispatchResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// ListMessages operation middleware
+func (sh *strictHandler) ListMessages(w http.ResponseWriter, r *http.Request, tenant Tenant, campaignId CampaignID, params ListMessagesParams) {
+	var request ListMessagesRequestObject
+
+	request.Tenant = tenant
+	request.CampaignId = campaignId
+	request.Params = params
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.ListMessages(ctx, request.(ListMessagesRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "ListMessages")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(ListMessagesResponseObject); ok {
+		if err := validResponse.VisitListMessagesResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// ExportFailed operation middleware
+func (sh *strictHandler) ExportFailed(w http.ResponseWriter, r *http.Request, tenant Tenant, campaignId CampaignID) {
+	var request ExportFailedRequestObject
+
+	request.Tenant = tenant
+	request.CampaignId = campaignId
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.ExportFailed(ctx, request.(ExportFailedRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "ExportFailed")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(ExportFailedResponseObject); ok {
+		if err := validResponse.VisitExportFailedResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// RetryMessages operation middleware
+func (sh *strictHandler) RetryMessages(w http.ResponseWriter, r *http.Request, tenant Tenant, campaignId CampaignID, params RetryMessagesParams) {
+	var request RetryMessagesRequestObject
+
+	request.Tenant = tenant
+	request.CampaignId = campaignId
+	request.Params = params
+
+	var body RetryMessagesJSONRequestBody
+	if err := runtime.BindJSONBody(r, &body); err != nil {
+		sh.options.RequestErrorHandlerFunc(w, r, fmt.Errorf("can't decode JSON body: %w", err))
+		return
+	}
+	request.Body = &body
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.RetryMessages(ctx, request.(RetryMessagesRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "RetryMessages")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(RetryMessagesResponseObject); ok {
+		if err := validResponse.VisitRetryMessagesResponse(w); err != nil {
 			sh.options.ResponseErrorHandlerFunc(w, r, err)
 		}
 	} else if response != nil {
@@ -2900,60 +4107,71 @@ func (sh *strictHandler) UpdateSettings(w http.ResponseWriter, r *http.Request, 
 // const string: with thousands of chunks the chained `+` fold is several
 // times slower for the Go compiler than parsing a slice literal.
 var swaggerSpec = []string{
-	"7FvrbiO5sX4Vos8COwO0LNkzuzgr/ziY473EyEwysLOTAB5Hopslietuspdky6N1BORp8mB5koCXvrOl",
-	"liwr/rG/7FbzUlX86srqxyDiScoZMCWD8WOQYoETUCDM0wVOUkzn7PJ7/URZMA5SrBZBGDCcQDAOIjdg",
-	"QkkQBgJ+zagAEoyVyCAMZLSABOupMy4SrIJxkGVmpFqlerpUgrJ5sF6HwSWBJOUKWLT6I6yK7RaACYhy",
-	"w8qwgR5X3STBX94Dm6tFMD49+1/fJh94dH8dAcOCcj2DgIwETRXlei/9Fr1//wFJNwS9IrBEmBGkQCrE",
-	"Wbw6R3TOuACCKEOp4OR1EPop/dtArzcotqtS2qbsL8AwU22a7O9Ixtk8CH0noOzETcJPsVIg9NS/3+DB",
-	"b6PBd7fu7+D28TT89mz9ledI1npJmXImwWDhByG40P9EnCmwtOI0jWmENa3DX6Qm+LGy71cCZsE4+J9h",
-	"CbGhfSuHdjWzS53h/EXOQA2HhhvBUxCKWqpwmgq+BDLBqoYzghUMFE2gzVlYTrpbeU4jDO4EhZn3jeN9",
-	"IhWOwXNaC0BpjBmKFpjNgSA8UyCQWgByM9EDluhBUKWAlaTdcR4DZmYHAVjtyA+hMsUqWmgt3K5sYdBz",
-	"WIzZPMNzK2iqIJFembgfsBB4ZadlLFrsyIJFs2f1lELUoGATrj7q4T6q9LFsnRzbMxCAo8W2wVdmkMap",
-	"wirbSlgO4Ws7eh0GWUp2PuklCEmtnrl3lCmYg9WY0gTcBOZIjVRzPBeUVk+2EHAT2+VeNUzWyL4tKOR3",
-	"v0CkNIUNPsePAbAs0RQRgWfWUGGyCkotDErI6L0wiyCOgQS3Hv6L1bMkwWLVtgda8RjE/QFzYSf4ILOP",
-	"KvZWrUPqiOaFZDHstNrxYLsBmQUii3PbD22fsJAeMPAs5WwSceKXG6Ey4hlTlZeFOoUBfEmpWE30/n6f",
-	"7aFG4ZjP24TMKMRkB0zadX7Us3zAXGJB8V0MO6/4yU1sL9o4I0dwdavbboYtoS2uO/GqB2HFxY6OxT57",
-	"Bi5xnO3mpRrsOjSaMVXyNvBciLLFdoK/TGJgflB16zDPRNQBNA+pbnhY7OYl1dm2ihGWiT5VSDCN/QZ2",
-	"AdH9j5jGmfCwhpWCJFXSz1uuZ/WYSDveCWVLHFMSooQTiCcCZpmE4lGJjEVazUMktBlzo//9z3/5DFcq",
-	"+F0MSf28N7p1O2ErCgz9lfW9IjXGKTc7V/BrBtKGwoRQzTGOP1ZENsOxhLAhxSK8rCQsb0ejURgklBUZ",
-	"zGibHbXL+IgsQvWmOeywgybpk91c2ISisY1PeD5ifgKm1Qn2k5XOudqYuoK5W9UkZTrAloDyqGZojBZT",
-	"KMVUyHOkIbsyQTdIBEsQK7XQnIclfOqb5gt1GBuz+HZNLVYp5/jk04Jka0QOiRaZxe9tXYxpQlWPMNGt",
-	"kU/wEfiez+meSLd2po70s2/e+pQaS/nABWkOHm1VA7tHZQUfDx88xqwgbu8gjkcuC8ytqxJBGNSMcTk6",
-	"geQOhFzQtL/l+lDM8fnDDl/iC7dyITnv4SivE+WX289pHgDtcO67SGbt3bbg+1kjfMFj2Db9irt4yRRa",
-	"Jp0O3L03lZqth1IdXF/aEVWJiH3nYtPcLtnsIJEyMvUfb3ckVRKz0VxaA7Nxh02kOkPQKhPZ3xGfIZ2G",
-	"I8MGeqBqoesvESx4TEBIhJX2DVSgmLM5SBWaah5VEll75+HmcOFFNajL9SCOExO0sQz7AzDZyptTYMS6",
-	"K+f07IMJkUxNMP9vhmlscmibwftW73Zeu9QWcpiFPh8XlslDkd0V0Woh3BIY5cZeoLuyTSMOlTJLDBR2",
-	"TCGKevUSi60HW0su1+FBLc/WXF6/ZFkc2xzDRmB1IUhgT8jC89k+oUuYJ67Cu9EyZs4ycubnJWMyS1Mu",
-	"FJDdjslhqb+kP9kJfRO9nMFa3aHY1HHUREtYg12dOy90BSwpPOwXOYmsh2cy8m9waCb6ybFm6pnTgtDe",
-	"T2z1gO4WozNtuMprsE3Nn/BZ/yLX3WpS9U5dHqhYjDL17dsgbBlAD4FF+NhjssRJuku55tqM93qUpDfB",
-	"XOF+9DVjEzMxrJUK6pIsGQrdgXhPkNdDQEwSyozzE/egzFWZ1g8QXk91lcUbjqwDek5ubYhT5b/piTKp",
-	"eAKidXPSLdcZFXJDGLghGGp60cretWVDS29lLZ94r0HpSEDumpIx7VHIxH+50yuRoezSjj9t43OG4/gO",
-	"R/c1teuz6q8ZBTVZ8EzICTDidX/lPearm9Hp7Y2+yfzH2c1o8Ob29fhmNPjG/vRVsGV9qbBQB99B26Df",
-	"ulxh/+CqfUA+qVa22xxA2fzN5Av7eaJDZAj9uS8Lz9t5ivGeZYld7gL7k25W3Uz4pzL8brg1No/9wLkH",
-	"v+V6ADpf9Knw3JsuCbtBMc1LnCV8P5FWxNS+Es/jKORGmQvxTIJAEj9sd0jdEjWxapQJqlbX+tzywFjm",
-	"tFBNQsT5PYWyZUJG0SQfUyyJU6r7SUxHAmUz7ufkTvAHCeJrid59vDxB13TOBpQhCUoapqaVtafIbnyC",
-	"XBOH4JmuQMZ0CShjBASaDtXw0Wb/6+ln9kovocqOj9fnqPIL06VLhNMUsJC6/QSjO05W6NX3P1xcXl/+",
-	"+U/XJwkJ0Zuz1yfIVIClSXYjXdFHAmQWK/mZRViIFcJIKm1m0FQHYFMzcGrjvSmacduy8PMlUhwpgZmM",
-	"dam1udGb1yefjQSp0uANrhMsFMqzJnShlUof8ruPlxW9GAenJ6OTkbsHYjilwTh4czI6eRPY2NGc4RBn",
-	"ajGMdelRP6bcItJezVDOLokuApjXFiwg1f9zsjpYg0qt6rmuQ1I7i2Z7zNlodLC9P4CvM0aDzfQdWVQ4",
-	"lDmQISo1CoPQ9SEZmq5BDS7M6/rerVafdRi8HZ12kVXwmXftaMpmOItV7xkVRQ3GN7f6uThhnqmNR6zf",
-	"t4T9tq2fTj48e4IUdubLcGJDwTl46P8J1AcIjo4VbaukkYc2T8bUahW3tTBrT2Sw46mvbW4XLdpcWofs",
-	"GD28LhZV6Behh5YWEuwNl9LmD3PPKDsB9J5KdVGMCmsNmjf+bcshQ+t5gvXtE6XUSKeqVPfsP6j37Wy9",
-	"ii128Dj91okU8gkRgweQCplsar8TCjssUf3md++TCLeObHTC9phRa2td3z6PEvpvvntp5OnhiMjF70OB",
-	"IdDdAmAb9wAx/ZjG1J2dHY6MapeEj5QYZwS+lmZzRChhX+vbaGmDREOZrPSGClCCggyRC7xMVwQiEMWU",
-	"7WlowkA6VcsFo0WSh2YzwRMdPuoOgnNkqdXdzDpeszRaqXVZq+FjpfF7vcn5HUFfKk3qT7Zz+2KvluUY",
-	"AOo7JnP6JgZ3+xuP+/Y546yeRzZ0zZfdgdc7O+DI57e7dXwma9dIho8ceGyC2ru8bdaA6buXACbbs9uN",
-	"pQvz/ncovTQoXRS91i8IS5bpYd7gVUVVswlM70GktbdTBV/UEJbA1EAqATiZnqAf9KMco6lpcrd1XyBT",
-	"9Oiu/f4vLJrGQuTu/9bhZzYlECs8RY+ttyHS+6zDfEnCGUzRo3nQv7rnnCX9E2gJ6N84gbWtmDTdpGX1",
-	"wp33S9GPo4SVzfbA9Xq9XR1aZ70ls299ZKSnIjf1qeHVXwVVYPsKkcEBeuXiuDldAkOcgXx9rsOruQAp",
-	"3bYSYV2xEUsQA6mpMezIYFc9yaG8HhZgXQ8fcywb7clUV8Zu24iOhjffB4RFK0n392u9Wiw61q9cmHRv",
-	"0Lqn8y5VNrj0X+mZlMZzqfOC3Mo1XgIpo+BaAfoInqaqm5oUhNECMzIAQnV6aFT0HFGFqKMNCIrpPaDc",
-	"5VTi9Z7KaD/n2VDFNO9/D4BeGlLf59+dHReVf3C1WJR/AlfmjvrCxRT3GQERIsYfdFEAK6NJeW8YQabf",
-	"pS868+vOTY7A3l0eLUV/NpNYuRN+QTirlIx3g9kxi1bFx8uEg/QUrJ4M+yswvblFfclVwGwzLNLmWZ4X",
-	"30nfQcQTkPo6R3f5uvJ/E/DF93bd9Sc75L9VOO/xUZ7XhdoGRdvXbO9xE5ASzwGVX+QdIg1LbZNit+ty",
-	"XYzXRcfkE+R4eK1v9FgeWeXdJ+Dt4zMvNGxNdde1yR5bl/W+OsbJG8QPARdZaTrrUrmiMe0l6lxBnE9o",
-	"rvOiGLLn9VG3mz2MaA6vRnWpHE+BNp2GySL29pjPV8aqtzJUuo1ubvXx2JTeHmom4mAcDHFKg/Xt+j8D",
-	"AA==",
+	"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",
+	"zpPgLOjhjASLm8X/BgA=",
 }
 
 // decodeSpec returns the embedded OpenAPI spec as raw JSON bytes,

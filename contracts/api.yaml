@@ -294,6 +294,181 @@ paths:
         "409": { $ref: "#/components/responses/Error" }
         default: { $ref: "#/components/responses/Error" }
 
+  /t/{tenant}/campaigns/{campaign_id}/dispatch:
+    get:
+      operationId: getDispatch
+      summary: Live sending status and numbers
+      parameters:
+        - $ref: "#/components/parameters/Tenant"
+        - $ref: "#/components/parameters/CampaignID"
+      responses:
+        "200":
+          description: The dispatch
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Dispatch" }
+        "404": { $ref: "#/components/responses/Error" }
+        default: { $ref: "#/components/responses/Error" }
+
+  /t/{tenant}/campaigns/{campaign_id}/live:
+    get:
+      operationId: streamDispatch
+      summary: Server-sent events with the dispatch every second (event `dispatch`)
+      parameters:
+        - $ref: "#/components/parameters/Tenant"
+        - $ref: "#/components/parameters/CampaignID"
+      responses:
+        "200":
+          description: Event stream
+          content:
+            text/event-stream:
+              schema: { type: string }
+        default: { $ref: "#/components/responses/Error" }
+
+  /t/{tenant}/campaigns/{campaign_id}/dispatch/{action}:
+    post:
+      operationId: controlDispatch
+      parameters:
+        - $ref: "#/components/parameters/Tenant"
+        - $ref: "#/components/parameters/CampaignID"
+        - $ref: "#/components/parameters/IdempotencyKey"
+        - name: action
+          in: path
+          required: true
+          schema: { type: string, enum: [pause, resume, cancel] }
+      responses:
+        "200":
+          description: Updated
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Dispatch" }
+        "409": { $ref: "#/components/responses/Error" }
+        default: { $ref: "#/components/responses/Error" }
+
+  /t/{tenant}/campaigns/{campaign_id}/messages:
+    get:
+      operationId: listMessages
+      summary: Messages of the send, for example failed recipients
+      parameters:
+        - $ref: "#/components/parameters/Tenant"
+        - $ref: "#/components/parameters/CampaignID"
+        - name: status
+          in: query
+          schema:
+            type: array
+            items: { type: string }
+          style: form
+          explode: false
+        - name: after
+          in: query
+          schema: { type: string, format: uuid }
+        - name: limit
+          in: query
+          schema: { type: integer, minimum: 1, maximum: 1000, default: 100 }
+      responses:
+        "200":
+          description: Messages
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [messages]
+                properties:
+                  messages:
+                    type: array
+                    items: { $ref: "#/components/schemas/Message" }
+        default: { $ref: "#/components/responses/Error" }
+
+  /t/{tenant}/campaigns/{campaign_id}/messages.csv:
+    get:
+      operationId: exportFailed
+      summary: Failed and dead messages as CSV
+      parameters:
+        - $ref: "#/components/parameters/Tenant"
+        - $ref: "#/components/parameters/CampaignID"
+      responses:
+        "200":
+          description: CSV
+          content:
+            text/csv:
+              schema: { type: string }
+        default: { $ref: "#/components/responses/Error" }
+
+  /t/{tenant}/campaigns/{campaign_id}/messages/retry:
+    post:
+      operationId: retryMessages
+      parameters:
+        - $ref: "#/components/parameters/Tenant"
+        - $ref: "#/components/parameters/CampaignID"
+        - $ref: "#/components/parameters/IdempotencyKey"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [message_ids]
+              additionalProperties: false
+              properties:
+                message_ids:
+                  type: array
+                  maxItems: 10000
+                  items: { type: string, format: uuid }
+      responses:
+        "200":
+          description: Queued again
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [queued]
+                properties:
+                  queued: { type: integer }
+        default: { $ref: "#/components/responses/Error" }
+
+  /t/{tenant}/breakers:
+    get:
+      operationId: listBreakers
+      parameters: [{ $ref: "#/components/parameters/Tenant" }]
+      responses:
+        "200":
+          description: Provider circuit breakers
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [breakers]
+                properties:
+                  breakers:
+                    type: array
+                    items: { $ref: "#/components/schemas/Breaker" }
+        default: { $ref: "#/components/responses/Error" }
+
+  /t/{tenant}/breakers/{channel}:
+    put:
+      operationId: setBreaker
+      summary: Force a breaker open or closed (admins; audited)
+      parameters:
+        - $ref: "#/components/parameters/Tenant"
+        - { name: channel, in: path, required: true, schema: { $ref: "#/components/schemas/Channel" } }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [mode]
+              additionalProperties: false
+              properties:
+                mode: { type: string, enum: [auto, open, closed] }
+      responses:
+        "200":
+          description: Updated
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Breaker" }
+        default: { $ref: "#/components/responses/Error" }
+
   /t/{tenant}/settings:
     get:
       operationId: getSettings
@@ -658,6 +833,35 @@ components:
       additionalProperties: false
       properties:
         version: { type: integer, description: The campaign version the user saw }
+
+    Dispatch:
+      type: object
+      description: The sender's view of a launched campaign (contracts/sender.yaml, Dispatch)
+      additionalProperties: true
+
+    Message:
+      type: object
+      required: [id, customer_id, channel, language, variant, status, attempts, updated_at]
+      properties:
+        id: { type: string, format: uuid }
+        customer_id: { type: integer, format: uint64 }
+        channel: { type: string }
+        language: { type: string }
+        variant: { type: string }
+        status: { type: string }
+        skip_reason: { type: string }
+        attempts: { type: integer }
+        last_error: { type: string }
+        updated_at: { type: string, format: date-time }
+
+    Breaker:
+      type: object
+      required: [channel, state, mode]
+      properties:
+        channel: { type: string }
+        state: { type: string, enum: [closed, open, half_open] }
+        mode: { type: string, enum: [auto, open, closed] }
+        open_until: { type: string, format: date-time }
 
     Settings:
       type: object
