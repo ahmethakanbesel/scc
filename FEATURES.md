@@ -178,6 +178,8 @@ provider and shows delivery status live.
 
 - [ ] The mock provider reports delivery status (delivered, failed) and simulated opens and clicks back to
       the sender. Repeated callbacks are ignored.
+- [ ] Callbacks must carry a valid HMAC signature no older than `CALLBACK_MAX_AGE`; statuses only move
+      forward; callbacks for unknown messages are acknowledged and counted.
 - [ ] The campaign dashboard updates live over server-sent events: queued, sent, delivered, retrying,
       failed, dead, opened, clicked, skipped (by reason); broken down by channel, variant and language;
       with send speed and progress.
@@ -213,6 +215,13 @@ provider and shows delivery status live.
 - [ ] A simulator service produces events and opt-outs so segment counts change visibly in the demo.
 - [ ] Event intake uses ClickHouse async inserts and only answers 2xx once events are stored; the
       simulator sends batches rather than one event per request.
+- [ ] Intake requires a secret ingest key per tenant (stored hashed); the tenant comes from the key.
+- [ ] Intake answers with one result per `event_id` (`ok`, `drop` with a reason, `retry`); invalid events
+      don't fail the whole batch. A retried request with the same `Idempotency-Key` inserts nothing twice.
+- [ ] Body size is limited before and after decompression; batches, properties and strings have limits;
+      timestamps far in the future are clamped to now and counted.
+- [ ] Request volume is rate limited per key (429 with `Retry-After`); an overloaded ClickHouse gives 503
+      with `Retry-After`.
 
 ## F13. Mocks
 

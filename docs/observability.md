@@ -58,6 +58,7 @@ runner), never logged and returned. The marketer's brief and customer contact de
 | `scc_idempotency_replays_total` | counter | route | |
 | `scc_sse_connections` | gauge | — | |
 | `scc_auth_logins_total` | counter | result | |
+| `scc_unsubscribes_total` | counter | channel, source (`link`, `sms_keyword`) | |
 
 ## sender
 
@@ -70,6 +71,7 @@ runner), never logged and returned. The marketer's brief and customer contact de
 | `scc_provider_request_duration_seconds` | histogram | channel, code_class | |
 | `scc_ratelimit_wait_seconds` | histogram | channel | How hard the 100/s limit pushes back |
 | `scc_delivery_callbacks_total` | counter | channel, status (`delivered`, `failed`, `opened`, `clicked`) | |
+| `scc_callbacks_rejected_total` | counter | reason (`bad_signature`, `too_old`, `too_large`, `unknown_message`, `stale_status`) | |
 | `scc_send_to_delivery_seconds` | histogram | channel | |
 | `scc_dispatches` | gauge | status | |
 | `scc_fanout_page_duration_seconds` | histogram | — | |
@@ -87,7 +89,9 @@ runner), never logged and returned. The marketer's brief and customer contact de
 | `scc_snapshot_members` | histogram | — | Segment sizes |
 | `scc_clickhouse_query_duration_seconds` | histogram | query (`preview`, `snapshot`, `members`, `ingest`) | |
 | `scc_events_ingested_total` | counter | type | |
-| `scc_events_rejected_total` | counter | reason | |
+| `scc_events_rejected_total` | counter | reason | Per-event `drop` results |
+| `scc_event_adjustments_total` | counter | reason (`future_timestamp_clamp`) | |
+| `scc_ingest_auth_failures_total` | counter | — | Wrong or revoked ingest keys |
 | `scc_consent_changes_total` | counter | channel, action | |
 
 ## mockprovider

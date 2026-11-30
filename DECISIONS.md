@@ -38,6 +38,7 @@ Index:
 31. [Commit conventions](#31-commit-conventions)
 32. [Tenant-ready: shared tables, tenant in the URL, Postgres row-level security](#32-tenant-ready-shared-tables-tenant-in-the-url-postgres-row-level-security)
 33. [Internationalized frontend; the API speaks in codes](#33-internationalized-frontend-the-api-speaks-in-codes)
+34. [Incoming endpoints: authenticated, bounded, idempotent](#34-incoming-endpoints-authenticated-bounded-idempotent)
 
 ---
 
@@ -571,3 +572,41 @@ server with `Accept-Language` (two places to translate, and cached responses var
 **Consequences.** A lint rule (`@intlify/eslint-plugin-vue-i18n`, no raw text) and a CI key-parity check
 keep catalogs complete. Internal LLM retry messages stay in English; they are never shown to users.
 Layouts use logical CSS properties so a right-to-left language remains possible.
+
+## 34. Incoming endpoints: authenticated, bounded, idempotent
+
+**Decision.** Three endpoints accept data from outside our services, and each gets the same set of
+safety nets.
+
+| Safety net | Event and consent intake (segmentation) | Provider callbacks (sender) | Unsubscribe links (api) |
+|---|---|---|---|
+| Authentication | Secret ingest key per tenant (`scc_ik_<id>_<secret>`), stored hashed in the api database and verified by segmentation through an internal endpoint with a 60 s cache. The tenant comes from the key, never from the body. A wrong key is 401, and failed attempts are rate limited | HMAC-SHA256 over `timestamp.body` (`SCC-Signature: t=…,v1=…`), compared in constant time, with a secret per provider | HMAC-signed token in the link (DECISIONS.md, 3) |
+| Replay | Repeated `event_id`s are harmless (duplicate-safe features). The request's `Idempotency-Key` is also the ClickHouse `insert_deduplication_token`, so a retried request can't insert twice | Signatures older than `CALLBACK_MAX_AGE` (5 min) are rejected; the provider event id is unique | Repeating an unsubscribe changes nothing |
+| Size | `INGEST_MAX_BODY_BYTES` (1 MB) checked again after decompression, `INGEST_MAX_BATCH` events, `INGEST_MAX_PROPERTIES` per event, string length limits | `CALLBACK_MAX_BODY_BYTES` (64 KB) | Fixed-size token |
+| Validation | OpenAPI middleware, then domain checks: known event types, numeric `customer_id`, timestamps. A timestamp more than `INGEST_FUTURE_CLAMP` (23 h) ahead is **clamped to now and counted**, not rejected; one older than `INGEST_MAX_EVENT_AGE` is dropped | OpenAPI middleware; statuses from a fixed set | Signature and fields |
+| Results | 200 with **one result per `event_id`**: `ok`, `drop` (with a reason code) or `retry` (not stored, resend the same event). A `retry` adds `Retry-After`. Duplicates inside one batch are counted | 2xx once stored; processing happens afterwards | A confirmation page with no customer details |
+| Rate limits | Request volume per key (GCRA in Valkey), 429 with `Retry-After` | Per provider | Per IP |
+| Back-pressure | A 2xx only after ClickHouse stored the events (async insert, wait on). Overloaded ClickHouse gives 503 with `Retry-After`; a breaker protects ClickHouse | Store, answer quickly, process from a queue | — |
+| Ordering | — | Status only moves forward (`sent` < `delivered`; `failed` is final). An unknown message id is answered 200 and counted, so the provider stops retrying it | — |
+| Secrets and personal data | Credential-like keys are stripped from anything stored or logged; contact details are never logged | Same | No customer details on the page |
+
+Senders also send an attempt counter (`SCC-Attempt`), so retries are visible in logs and metrics.
+
+**Why.** These are the only places where data we didn't produce enters the system. Each must be
+authenticated, bounded in size and rate, safe to repeat, and clear about what was stored.
+
+**Alternatives and prior art.** We compared this with PostHog's capture service and incoming webhooks
+(PostHog repository, commit `3eb0a35`):
+- **Per-event results, clamping future timestamps, request id and attempt headers, credential stripping:**
+  taken from PostHog.
+- **Public project tokens:** PostHog uses them because browser SDKs need them; our senders are servers,
+  so we use secret keys.
+- **No 429 on capture:** PostHog reports quotas as per-event results to avoid retry storms from SDKs. We
+  keep 429 for raw request volume, since our callers are servers that honour `Retry-After`.
+- **Signature age:** PostHog's Stripe webhook template checks the HMAC, but we found no age check there.
+  We reject old signatures.
+
+**Consequences.** The mock provider signs its callbacks; the simulator uses a seeded ingest key per
+tenant. Tests cover a bad signature, an old signature, a repeated callback, an oversized and a
+decompression-bomb body, a partly invalid batch, a clamped timestamp, a retried request with the same
+`Idempotency-Key`, and out-of-order statuses.

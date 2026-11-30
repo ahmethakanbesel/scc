@@ -89,6 +89,7 @@ In the tables below, **Default** is the `dev` value; the **Stage** column lists 
 | `LLM_CALLS_RETENTION` | `720h` | | How long `llm_calls` rows are kept |
 | `IDEMPOTENCY_TTL` | `24h` | | |
 | `UNSUBSCRIBE_SIGNING_KEY` | `dev-unsubscribe-key` | prod **required** | HMAC key for unsubscribe links |
+| `UNSUBSCRIBE_RATE_PER_MINUTE` | `30` | | Per IP |
 | `MAX_VARIANTS` | `10` | | Also goes into the LLM schema |
 
 ## sender
@@ -99,6 +100,9 @@ In the tables below, **Default** is the `dev` value; the **Stage** column lists 
 | `PROVIDER_URL` | `http://mockprovider:8080` | prod: a mock URL is refused | |
 | `PROVIDER_API_KEY` | `dev-provider-key` | prod **required** | |
 | `PROVIDER_TIMEOUT` | `10s` | test `500ms` | |
+| `CALLBACK_SIGNING_KEY` | `dev-callback-key` | prod **required** | Verifies provider callback signatures |
+| `CALLBACK_MAX_AGE` | `5m` | test `1m` | Older signatures are rejected |
+| `CALLBACK_MAX_BODY_BYTES` | `65536` | | |
 | `TRACKING_BASE_URL` | `https://s.demo` | | Short-link domain; fixed length, counts toward the 160 characters |
 | `RATE_LIMIT_SMS_PER_SECOND` | `100` | | |
 | `RATE_LIMIT_EMAIL_PER_SECOND` | `100` | | |
@@ -129,6 +133,12 @@ In the tables below, **Default** is the `dev` value; the **Stage** column lists 
 | `RULE_MAX_DEPTH` | `3` | Also goes into the LLM schema |
 | `RULE_MAX_CONDITIONS` | `20` | Also goes into the LLM schema |
 | `RULE_MAX_IN_VALUES` | `100` | Also goes into the LLM schema |
+| `INGEST_MAX_BODY_BYTES` | `1048576` | Checked before and after decompression |
+| `INGEST_MAX_PROPERTIES` | `50` | Per event |
+| `INGEST_RATE_PER_SECOND` | `200` | Requests per ingest key |
+| `INGEST_FUTURE_CLAMP` | `23h` | Timestamps further ahead are clamped to now |
+| `INGEST_MAX_EVENT_AGE` | `8760h` | Older events are dropped |
+| `INGEST_KEY_CACHE_TTL` | `60s` | How long a verified ingest key is cached |
 
 ## mockprovider
 
@@ -142,7 +152,8 @@ In the tables below, **Default** is the `dev` value; the **Stage** column lists 
 | `MOCK_INVALID_RECIPIENT_RATE` | `0.01` | `0` | Permanent errors for one recipient |
 | `MOCK_LATENCY_MIN` | `20ms` | `0` | |
 | `MOCK_LATENCY_MAX` | `300ms` | `0` | |
-| `MOCK_CALLBACK_URL` | `http://sender:8080/callbacks` | | |
+| `MOCK_CALLBACK_URL` | `http://sender:8080/callbacks` | |
+| `MOCK_CALLBACK_SIGNING_KEY` | `dev-callback-key` | | Must match the sender's `CALLBACK_SIGNING_KEY` | |
 | `MOCK_DELIVERY_DELAY_MAX` | `10s` | `0` | |
 | `MOCK_DELIVERED_RATE` | `0.95` | | |
 | `MOCK_OPEN_RATE` | `0.30` | | |

@@ -195,6 +195,7 @@ requested again by the sender; the fixed `as_of` makes the re-run produce the sa
 | LLM failures | SDK network retries; our retries for invalid output; LLM breaker; manual editing |
 | Heavy segment queries | Feature table; read-only user; per-query limits; concurrency limit; cache |
 | Shutdown | Graceful HTTP shutdown; tracked goroutines; River stops after in-flight jobs |
+| Untrusted input (intake, callbacks, unsubscribe links) | Secret keys or HMAC signatures, size limits checked after decompression, per-event results, idempotency keys, rate limits, forward-only statuses (DECISIONS.md, 34) |
 | Cross-tenant access | Tenant only from the URL or signed token; `InTenant` transactions; Postgres row-level security; compiler-added ClickHouse condition; schema and leak tests |
 
 ## Tenancy
@@ -314,6 +315,7 @@ Every tenant-owned table starts with `tenant_id` (first column of its primary ke
 | `audit_log` | Actor, action, target, details |
 | `llm_calls` | See [llm.md](llm.md) |
 | `idempotency_keys` | Key, request hash, stored response, expiry |
+| `ingest_keys` | Key id, hash of the secret, scopes, created and last-used times; verified by segmentation through an internal endpoint |
 
 **sender (Postgres)**
 
