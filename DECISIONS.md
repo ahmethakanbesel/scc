@@ -120,6 +120,13 @@ Refreshes also make counts stale.
 **Alternatives.** Periodic refresh (rejected: doesn't serve new rules, adds staleness). A hybrid with
 saved segments refreshed periodically (future work, useful for recurring campaigns).
 
+**Duplicate events.** A materialized view sees every insert before ReplacingMergeTree removes
+duplicates, so the feature table only holds aggregates that a repeated event can't change (`maxState`,
+`argMaxState`). Counts and sums (`total_orders`, `total_spent`) are read from a per-purchase table
+with `FINAL`, where a repeated `event_id` collapses to one row. Retried batches also carry an
+`insert_deduplication_token`. Found while comparing with Dittofeed, which counts with `uniqState`
+(docs/research/dittofeed-comparison.md).
+
 **Consequences.** Rule fields are limited to what the feature table holds; the same list is the allowed
 field list for the LLM. If preview p95 goes above about 1 second, saved segments and precomputation are
 the next step.

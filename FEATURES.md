@@ -197,6 +197,8 @@ provider and shows delivery status live.
 
 - [ ] The segmentation service accepts batched events (`cart_add`, `purchase`, …) with a client
       `event_id` (duplicates are ignored) and a numeric `customer_id`.
+- [ ] Customer features are safe against duplicate events: ingesting the same batch twice leaves every
+      feature and every segment count unchanged (integration test).
 - [ ] Consent changes (opt-in, opt-out per channel) come in through the same service.
 - [ ] Per-customer features (`last_cart_add_at`, `last_purchase_at`, `total_orders`, `cart_open`, …) are
       updated as events arrive. They never go stale with time; time windows are applied at query time.

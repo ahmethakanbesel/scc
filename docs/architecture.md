@@ -331,7 +331,9 @@ Every tenant-owned table starts with `tenant_id` (first column of its primary ke
 | Table | Engine | Notes |
 |---|---|---|
 | `customers` | ReplacingMergeTree | `(tenant_id, customer_id)`, name, contact, city, language, timezone, loyalty tier |
-| `events` | ReplacingMergeTree (by `event_id`) | `cart_add`, `purchase`, … |
-| `customer_features` | AggregatingMergeTree via materialized view | Values that don't go stale with time |
-| `consent` | ReplacingMergeTree (latest per customer × channel) | Eventually consistent |
+| `events` | ReplacingMergeTree (by `event_id`) | `cart_add`, `purchase`, …; batches inserted with an `insert_deduplication_token` |
+| `purchases` | ReplacingMergeTree, `ORDER BY (tenant_id, customer_id, event_id)` | One row per purchase event; `total_orders` and `total_spent` are read from it with `FINAL`, so a repeated `event_id` counts once |
+| `customer_features` | AggregatingMergeTree via materialized view | Only aggregates that are safe to repeat: `maxState` / `argMaxState` for latest values (`last_cart_add_at`, `last_purchase_at`, profile fields) |
+| `customer_features_v` | View | Joins `customer_features` with purchase totals and the latest consent; the only thing rule queries read |
+| `consent` | ReplacingMergeTree (latest per customer × channel) | Read with `argMax` / `FINAL`; eventually consistent |
 | `snapshots`, `snapshot_status` | MergeTree / ReplacingMergeTree | Roaring bitmap per snapshot; status rows |
