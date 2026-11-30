@@ -90,6 +90,13 @@ names (`httpapi`, not `http`; `chstore`, not `clickhouse`).
   - Retry only temporary errors.
   - Waits for 429, quiet hours or an open breaker don't use up attempts.
 
+## Rules for the frontend
+
+- No raw text in templates: every string is a key in `web/src/i18n/locales/{en,tr}.json`, added to both.
+- Format numbers, dates and times with `vue-i18n` (`n`, `d`), never by hand; name the time zone.
+- Show API errors and check results by translating their `code` with `params`; never display server text.
+- Use logical CSS properties (`ms-`, `pe-`, `start`/`end`), not left/right.
+
 ## Tests
 
 - **Style:** table-driven with named cases and no branching inside the loop.

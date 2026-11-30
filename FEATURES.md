@@ -30,6 +30,7 @@ provider and shows delivery status live.
 | F15 | Metrics, health checks, version endpoint | Core | Case |
 | F16 | One-command setup, tests, CI, lint, docs | Core | Case + bonus (CI) |
 | F17 | Tenant-ready multi-tenancy (tenant in the URL, Postgres row-level security) | Core | Our scope |
+| F18 | Internationalized frontend (TR and EN UI, locale formatting) | Core | Our scope |
 
 ## F1. Sign-in, users and RBAC
 
@@ -251,6 +252,23 @@ provider and shows delivery status live.
       tenant.
 - [ ] A schema test fails when a tenant-owned table lacks row-level security, and leak tests prove that
       one tenant can't read, list, change or delete another tenant's data through any endpoint or store.
+
+## F18. Internationalized frontend
+
+- [ ] Every UI string lives in message catalogs (`web/src/i18n/locales/en.json`, `tr.json`); none is
+      hard-coded in components. A lint rule rejects raw text in templates.
+- [ ] TR and EN ship complete; CI fails when a key exists in one catalog but not the other. Adding a UI
+      language means adding a catalog, no code change.
+- [ ] The UI language is a user preference (stored on the user, default from the browser, fallback EN)
+      and is independent of the campaign content languages (F5).
+- [ ] Numbers, percentages, prices, dates and times are formatted with `Intl` for the UI locale; time
+      zones are always named next to times.
+- [ ] Plurals use the locale's plural rules; Turkish case mapping (İ/ı) and sorting use the `tr` locale.
+- [ ] Nuxt UI's own component texts follow the UI locale.
+- [ ] The API returns machine-readable error and check codes with parameters (`subject_over_limit`,
+      `{limit: 80, actual: 86}`), never translated sentences; the frontend translates them.
+- [ ] Layouts tolerate strings 40% longer than English and use logical CSS properties, so a
+      right-to-left language could be added later.
 
 ## Out of scope (known limitations and future work)
 

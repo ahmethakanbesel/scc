@@ -260,7 +260,7 @@ internal/
   mockprovider/  mockllm/  simulator/
 test/eval/  test/integration/
 build/                        # Dockerfiles, Caddyfile
-web/                          # Vue app (Bun)
+web/                          # Vue app (Bun); UI strings in src/i18n/locales/{en,tr}.json
 ```
 
 ### Dependency rules (enforced by depguard)
@@ -304,7 +304,7 @@ Every tenant-owned table starts with `tenant_id` (first column of its primary ke
 | Table | Notes |
 |---|---|
 | `tenants` | Id, slug, name, status. Global |
-| `users` | Email, password hash. Global: one person, one login |
+| `users` | Email, password hash, UI locale. Global: one person, one login |
 | `memberships`, `roles`, `role_permissions`, `membership_channels` | RBAC per tenant: a user's role and channel permissions in one tenant |
 | `sessions` | Server-side sessions |
 | `campaigns` | Brief, plan (JSONB), status, `version` |

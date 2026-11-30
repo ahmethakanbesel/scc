@@ -37,6 +37,7 @@ Index:
 30. [How SMS length is counted](#30-how-sms-length-is-counted)
 31. [Commit conventions](#31-commit-conventions)
 32. [Tenant-ready: shared tables, tenant in the URL, Postgres row-level security](#32-tenant-ready-shared-tables-tenant-in-the-url-postgres-row-level-security)
+33. [Internationalized frontend; the API speaks in codes](#33-internationalized-frontend-the-api-speaks-in-codes)
 
 ---
 
@@ -533,3 +534,22 @@ A deployment per tenant (strongest; highest cost). Isolation in application code
   which makes the LLM schema per tenant), per-tenant provider credentials (encrypted) with breakers and
   rate limits per tenant and provider, fair scheduling between tenants, a tenant admin UI, tenant data
   export and deletion.
+
+## 33. Internationalized frontend; the API speaks in codes
+
+**Decision.** The Vue app uses `vue-i18n` with JSON message catalogs per locale (TR and EN ship complete),
+`Intl` formatting through `vue-i18n`'s number and date formats, and Nuxt UI's locale switched together
+with the app. The UI language is a user preference, separate from campaign content languages. The API
+never returns translated sentences: errors are `application/problem+json` with a stable `code` and
+`params`, and check results (character limits, rule violations) use the same shape. The frontend owns
+all user-facing wording.
+
+**Why.** The users are Turkish marketers, and the product is meant to sell beyond Turkey. Keeping words
+out of the API means one translation surface, and codes are stable for tests and clients.
+
+**Alternatives.** English-only UI (rejected: the primary users work in Turkish). Translating on the
+server with `Accept-Language` (two places to translate, and cached responses vary by language).
+
+**Consequences.** A lint rule (`@intlify/eslint-plugin-vue-i18n`, no raw text) and a CI key-parity check
+keep catalogs complete. Internal LLM retry messages stay in English; they are never shown to users.
+Layouts use logical CSS properties so a right-to-left language remains possible.
