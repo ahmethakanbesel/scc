@@ -40,6 +40,7 @@ type Composer struct {
 	contentPrompt prompts.Prompt
 	contentSystem string
 	maxLens       map[string]int
+	campaignVars  map[string]bool // variables whose value comes from the plan
 
 	revisePrompt   prompts.Prompt
 	reviseSystem   string
@@ -51,9 +52,12 @@ type Composer struct {
 // New prepares the prompts and schemas from the catalog. The rendered system prompts stay the same
 // between calls so they can be cached.
 func New(llm LLM, rules RuleChecker, cat Catalog, cfg Config) (*Composer, error) {
-	c := &Composer{llm: llm, rules: rules, cfg: cfg, maxLens: map[string]int{}}
+	c := &Composer{llm: llm, rules: rules, cfg: cfg, maxLens: map[string]int{}, campaignVars: map[string]bool{}}
 	for _, v := range cat.Variables {
 		c.maxLens[v.Name] = v.MaxLen
+		if v.Source == "campaign" {
+			c.campaignVars[v.Name] = true
+		}
 	}
 
 	var err error

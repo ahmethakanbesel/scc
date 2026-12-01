@@ -32,6 +32,12 @@ const (
 	CodeLinkMissing       = "link_missing"
 	CodeHTMLNotAllowed    = "html_not_allowed"
 	CodeEmpty             = "empty"
+	// CodeCampaignValueMissing: a campaign placeholder the plan sets no value for.
+	CodeCampaignValueMissing = "campaign_value_missing"
+	// Literal contact details: the only link is {{ link }}, and content never carries contact data.
+	CodeURLNotAllowed   = "url_not_allowed"
+	CodeEmailNotAllowed = "email_address_not_allowed"
+	CodePhoneNotAllowed = "phone_number_not_allowed"
 )
 
 func problem(path, code, msg string, params map[string]any) Problem {

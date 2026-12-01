@@ -90,10 +90,11 @@ func (in ContentInput) revision() string {
 	return "\n<current_content>\n" + string(current) + "\n</current_content>\n<instruction>\n" + in.Instruction + "\n</instruction>"
 }
 
-// CheckPiece checks one channel's fields: template syntax, known placeholders, limits at maximum
-// length, the link, and (for Turkish) no suffix after a placeholder. It is used for generated and
-// hand-edited content alike.
-func (c *Composer) CheckPiece(channel, language string, fields map[string]string) []Problem {
+// CheckPiece checks one channel's fields: template syntax, known placeholders, campaign placeholders
+// the plan gives a value, limits at maximum length, the link, no literal links or contact details,
+// and (for Turkish) no suffix after a placeholder. It is used for generated and hand-edited content
+// alike; vars are the plan's campaign values.
+func (c *Composer) CheckPiece(channel, language string, fields map[string]string, vars CampaignVars) []Problem {
 	var out []Problem
 	check := func(field, text string, limit int, wantLink bool) {
 		path := "/" + channel + "/" + field
@@ -118,8 +119,11 @@ func (c *Composer) CheckPiece(channel, language string, fields map[string]string
 		for _, name := range tpl.Variables() {
 			if _, ok := c.maxLens[name]; !ok {
 				out = append(out, problem(path, CodeUnknownVariable, fmt.Sprintf("{{ %s }} is not an allowed placeholder", name), map[string]any{"variable": name}))
+			} else if c.campaignVars[name] && !vars.Has(name) {
+				out = append(out, problem(path, CodeCampaignValueMissing, fmt.Sprintf("the plan sets no %s, so {{ %s }} would be empty; leave it out and don't mention it", name, name), map[string]any{"variable": name}))
 			}
 		}
+		out = append(out, contactProblems(path, text)...)
 		if n := tpl.MaxLen(c.maxLens); n > limit {
 			out = append(out, problem(path, CodeTooLong, fmt.Sprintf("%s is %d characters with placeholders at their longest; the limit is %d", field, n, limit),
 				map[string]any{"length": n, "limit": limit}))
@@ -169,7 +173,7 @@ func (c *Composer) checkContentReply(text string, in ContentInput) ([]Piece, []P
 			s, _ := val.(string)
 			fields[k] = s
 		}
-		p := Piece{Channel: ch, Fields: fields, Problems: c.CheckPiece(ch, in.Language, fields)}
+		p := Piece{Channel: ch, Fields: fields, Problems: c.CheckPiece(ch, in.Language, fields, in.Plan.CampaignVars)}
 		problems = append(problems, p.Problems...)
 		pieces = append(pieces, p)
 	}

@@ -34,7 +34,7 @@ type Composer interface {
 	CheckPlan(ctx context.Context, p composer.Plan, allowedChannels []string, now time.Time) (composer.Plan, []composer.Problem, error)
 	GenerateContent(ctx context.Context, in composer.ContentInput, onText func(string) error) (composer.ContentResult, error)
 	RevisePlan(ctx context.Context, in composer.RevisePlanInput) (composer.PlanRevision, error)
-	CheckPiece(channel, language string, fields map[string]string) []composer.Problem
+	CheckPiece(channel, language string, fields map[string]string, vars composer.CampaignVars) []composer.Problem
 }
 
 // Settings are the tenant settings a campaign needs.
@@ -356,7 +356,11 @@ func (s *Service) UpdatePiece(ctx context.Context, t tenant.ID, a Actor, id uuid
 	if fromRevision {
 		source = FromLLM
 	}
-	if err := c.SetPiece(k, fields, comp.CheckPiece(k.Channel, k.Language, fields), source, s.now()); err != nil {
+	var vars composer.CampaignVars
+	if p := c.Plan(); p != nil {
+		vars = p.CampaignVars
+	}
+	if err := c.SetPiece(k, fields, comp.CheckPiece(k.Channel, k.Language, fields, vars), source, s.now()); err != nil {
 		return nil, err
 	}
 	if err := s.store.Save(ctx, t, c, version); err != nil {

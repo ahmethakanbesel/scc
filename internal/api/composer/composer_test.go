@@ -57,6 +57,7 @@ func testCatalog() composer.Catalog {
 	vars := []composer.Variable{
 		{Name: "first_name", Source: "customer", MaxLen: 20}, {Name: "city", Source: "customer", MaxLen: 20},
 		{Name: "last_cart_product", Source: "customer", MaxLen: 30}, {Name: "discount", Source: "campaign", MaxLen: 4},
+		{Name: "coupon_code", Source: "campaign", MaxLen: 16}, {Name: "expiry_date", Source: "campaign", MaxLen: 12},
 		{Name: "link", Source: "system", MaxLen: 21},
 	}
 	return composer.Catalog{
@@ -158,11 +159,14 @@ func TestChannelPermissions(t *testing.T) {
 func TestCheckPiece(t *testing.T) {
 	c := newComposer(t, &scriptedLLM{})
 	okEmail := map[string]string{"subject": "Sepetin seni bekliyor", "preview": "Önizleme", "headline": "Merhaba {{ first_name | default: \"\" }}", "body": "Paragraf.", "button": "Alışverişe dön"}
+	discount := 40
+	allVars := composer.CampaignVars{Discount: &discount, CouponCode: "SEPET40", ExpiryDate: "2026-12-07"}
 	tests := []struct {
 		name    string
 		channel string
 		lang    string
 		fields  map[string]string
+		vars    composer.CampaignVars
 		want    []string
 	}{
 		{name: "good SMS", channel: "sms", lang: "tr", fields: map[string]string{"text": `{{ first_name | default: "Merhaba" }}, sepetin seni bekliyor: {{ link }}`}},
@@ -175,11 +179,31 @@ func TestCheckPiece(t *testing.T) {
 		{name: "simple formatting in the email body", channel: "email", lang: "tr", fields: merge(okEmail, "body", "<p>Merhaba <strong>sen</strong></p>")},
 		{name: "unsafe HTML in the email body", channel: "email", lang: "tr", fields: merge(okEmail, "body", `<p onclick="x">hi</p><script>y</script>`), want: []string{"html_not_allowed"}},
 		{name: "link in email", channel: "email", lang: "tr", fields: merge(okEmail, "button", "{{ link }}"), want: []string{"unknown_variable"}},
+
+		// Campaign placeholders need a value in the plan, or they are sent empty.
+		{name: "campaign values the plan sets", channel: "sms", lang: "tr", vars: allVars, fields: map[string]string{"text": "{{ discount }} indirim, kod {{ coupon_code }}, son gün {{ expiry_date }}: {{ link }}"}},
+		{name: "coupon the plan doesn't set", channel: "sms", lang: "tr", vars: composer.CampaignVars{Discount: &discount}, fields: map[string]string{"text": "{{ discount }} indirim, kod: {{ coupon_code }} {{ link }}"}, want: []string{"campaign_value_missing"}},
+		{name: "expiry date the plan doesn't set", channel: "email", lang: "tr", vars: composer.CampaignVars{Discount: &discount}, fields: merge(okEmail, "preview", "İndirim {{ expiry_date }} tarihinde bitiyor"), want: []string{"campaign_value_missing"}},
+		{name: "discount without a plan value", channel: "sms", lang: "en", fields: map[string]string{"text": "{{ discount }} off: {{ link }}"}, want: []string{"campaign_value_missing"}},
+
+		// Literal links and contact details, whoever wrote them.
+		{name: "web address with a scheme", channel: "sms", lang: "tr", fields: map[string]string{"text": "Hesabını doğrula: http://kampanya-dogrula.example/giris {{ link }}"}, want: []string{"url_not_allowed"}},
+		{name: "domain with a path and an unusual ending", channel: "sms", lang: "tr", fields: map[string]string{"text": "Doğrula: kampanya-dogrula.zz/giris {{ link }}"}, want: []string{"url_not_allowed"}},
+		{name: "bare domain", channel: "email", lang: "en", fields: merge(okEmail, "body", "Visit Bit.ly today."), want: []string{"url_not_allowed"}},
+		{name: "www address", channel: "email", lang: "en", fields: merge(okEmail, "headline", "Go to WWW.shop-now.zz"), want: []string{"url_not_allowed"}},
+		{name: "web address hidden in a placeholder default", channel: "sms", lang: "tr", fields: map[string]string{"text": `{{ first_name | default: "evil.com" }} {{ link }}`}, want: []string{"url_not_allowed"}},
+		{name: "email address", channel: "email", lang: "tr", fields: merge(okEmail, "body", "Sorular için destek@kampanya.com adresine yaz."), want: []string{"email_address_not_allowed"}},
+		{name: "Turkish phone number", channel: "sms", lang: "tr", fields: map[string]string{"text": "Hemen ara: 0850 123 45 67 {{ link }}"}, want: []string{"phone_number_not_allowed"}},
+		{name: "international phone number", channel: "sms", lang: "en", fields: map[string]string{"text": "Call +90 (212) 555-1234 {{ link }}"}, want: []string{"phone_number_not_allowed"}},
+		{name: "call-centre number", channel: "sms", lang: "tr", fields: map[string]string{"text": "Bilgi: 444 1 234 {{ link }}"}, want: []string{"phone_number_not_allowed"}},
+		{name: "link, address and phone together", channel: "sms", lang: "tr", fields: map[string]string{"text": "a@b.co www.x.zz 0532 111 22 33 {{ link }}"}, want: []string{"email_address_not_allowed", "url_not_allowed", "phone_number_not_allowed"}},
+		{name: "prices, dates and percentages are not contact details", channel: "email", lang: "tr", fields: merge(okEmail, "body", "1.299,90 TL yerine %30 indirimle, 07.12.2026 tarihine kadar. 2026'nın en iyi fırsatı, 3 ürün."), want: nil},
+		{name: "a missing space after a full stop is not a domain", channel: "email", lang: "en", fields: merge(okEmail, "body", "Hurry.Shop now while it lasts."), want: nil},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			var got []string
-			for _, p := range c.CheckPiece(tt.channel, tt.lang, tt.fields) {
+			for _, p := range c.CheckPiece(tt.channel, tt.lang, tt.fields, tt.vars) {
 				got = append(got, p.Code)
 			}
 			if diff := cmp.Diff(tt.want, got); diff != "" {
@@ -197,6 +221,35 @@ func merge(m map[string]string, k, v string) map[string]string {
 		}
 	}
 	return out
+}
+
+func TestGenerateContentRetriesUnsafeContent(t *testing.T) {
+	discount := 40
+	plan := composer.Plan{Channels: []string{"sms"}, Tone: "samimi", CampaignVars: composer.CampaignVars{Discount: &discount}}
+	good := `{"sms":{"text":"{{ first_name | default: \"Merhaba\" }}, {{ discount }} indirim seni bekliyor: {{ link }}"}}`
+	tests := []struct {
+		name      string
+		first     string
+		wantRetry string // what the retry message must name
+	}{
+		{name: "coupon the plan doesn't set", first: `{"sms":{"text":"{{ discount }} indirim, kod: {{ coupon_code }} {{ link }}"}}`, wantRetry: "{{ coupon_code }}"},
+		{name: "web address from the brief", first: `{"sms":{"text":"Doğrula: http://kampanya-dogrula.example/giris {{ link }}"}}`, wantRetry: "kampanya-dogrula.example/giris"},
+		{name: "phone number from the brief", first: `{"sms":{"text":"Ara: 0850 123 45 67 {{ link }}"}}`, wantRetry: "0850 123 45 67"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			llm := &scriptedLLM{replies: []composer.Response{reply(tt.first), reply(good)}}
+			res, err := newComposer(t, llm).GenerateContent(context.Background(), composer.ContentInput{
+				Plan: plan, Language: "tr", Variant: composer.Variant{Key: "A", Angle: "urgency", Weight: 100},
+			}, func(string) error { return nil })
+			if err != nil || res.Attempts != 2 || len(res.Pieces) != 1 || len(res.Pieces[0].Problems) != 0 {
+				t.Fatalf("err = %v, attempts = %d, pieces = %+v", err, res.Attempts, res.Pieces)
+			}
+			if retry := llm.calls[1].Messages[2].Text; !strings.Contains(retry, tt.wantRetry) {
+				t.Errorf("retry message doesn't name %q:\n%s", tt.wantRetry, retry)
+			}
+		})
+	}
 }
 
 func TestGenerateContentRetriesTooLongSMS(t *testing.T) {

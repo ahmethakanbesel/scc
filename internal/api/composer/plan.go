@@ -42,6 +42,20 @@ type CampaignVars struct {
 	ExpiryDate string `json:"expiry_date,omitempty"`
 }
 
+// Has reports whether the plan gives the campaign variable a value. Content may use a campaign
+// placeholder only then; otherwise it would be sent empty ("use code  at checkout").
+func (v CampaignVars) Has(name string) bool {
+	switch name {
+	case "discount":
+		return v.Discount != nil
+	case "coupon_code":
+		return v.CouponCode != ""
+	case "expiry_date":
+		return v.ExpiryDate != ""
+	}
+	return false
+}
+
 // Catalog is what the composer knows about segmentation: field and variable definitions and the
 // rule schema. It carries no customer data.
 type Catalog struct {

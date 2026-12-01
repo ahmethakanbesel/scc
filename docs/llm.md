@@ -137,8 +137,12 @@ reply ──► extract ──► parse ──► JSON Schema ──► decode �
 5. **Domain checks:**
    - Plan: rule checking in segmentation (`POST /rules/validate`), business rules in `campaign`.
    - Content: character limits with every variable at its maximum length (`personalize.MaxRenderedLen`),
-     only catalog placeholders, valid Liquid syntax, HTML allowed-tag list for the email body, and no
-     suffix attached to a placeholder (see below).
+     only catalog placeholders, campaign placeholders (`discount`, `coupon_code`, `expiry_date`) only
+     when the plan gives them a value (otherwise they would be sent empty), valid Liquid syntax, HTML
+     allowed-tag list for the email body, no suffix attached to a placeholder (see below), and no
+     literal web address, email address or phone number: `{{ link }}` is the only link. The last check
+     is the backstop against links or contact details smuggled in through a brief or instruction; it
+     doesn't depend on Claude following the prompt. The same checks run on hand-edited pieces.
 6. **Retry:** a follow-up user message lists the errors with their paths and asks for a corrected reply.
 7. **Stop reasons:** `refusal` and `max_tokens` are checked before parsing and reported separately.
    A `refusal` that reaches us means the fallback model declined too (or the category has no

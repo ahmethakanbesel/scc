@@ -28,4 +28,18 @@ describe('ProblemList', () => {
       expect(w.text()).toContain('city')
     }
   })
+
+  it.each([
+    { code: 'campaign_value_missing', params: { variable: 'coupon_code' }, shows: 'coupon_code' },
+    { code: 'url_not_allowed', params: { value: 'kampanya-dogrula.example/giris' }, shows: 'kampanya-dogrula.example/giris' },
+    { code: 'email_address_not_allowed', params: { value: 'destek@kampanya.com' }, shows: 'destek@kampanya.com' },
+    { code: 'phone_number_not_allowed', params: { value: '0850 123 45 67' }, shows: '0850 123 45 67' },
+  ])('translates $code in both languages', ({ code, params, shows }) => {
+    for (const locale of ['tr', 'en'] as const) {
+      const w = render(locale, [{ path: '/sms/text', code, params }])
+      expect(w.text()).toContain(shows)
+      expect(w.text()).not.toContain('Check failed')
+      expect(w.text()).not.toContain('Kontrol')
+    }
+  })
 })
