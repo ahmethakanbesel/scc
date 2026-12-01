@@ -31,6 +31,7 @@ type Composer interface {
 	ExtractPlan(ctx context.Context, in composer.PlanInput) (composer.PlanResult, error)
 	CheckPlan(ctx context.Context, p composer.Plan, allowedChannels []string, now time.Time) (composer.Plan, []composer.Problem, error)
 	GenerateContent(ctx context.Context, in composer.ContentInput, onText func(string) error) (composer.ContentResult, error)
+	RevisePlan(ctx context.Context, in composer.RevisePlanInput) (composer.PlanRevision, error)
 	CheckPiece(channel, language string, fields map[string]string) []composer.Problem
 }
 
@@ -331,7 +332,7 @@ func modelCode(err error) string {
 }
 
 // UpdatePiece saves hand-edited content after checking it.
-func (s *Service) UpdatePiece(ctx context.Context, t tenant.ID, a Actor, id uuid.UUID, k Key, fields map[string]string, version int) (*Campaign, error) {
+func (s *Service) UpdatePiece(ctx context.Context, t tenant.ID, a Actor, id uuid.UUID, k Key, fields map[string]string, version int, fromRevision bool) (*Campaign, error) {
 	if err := a.require(access.WriteCampaigns); err != nil {
 		return nil, err
 	}
@@ -349,7 +350,11 @@ func (s *Service) UpdatePiece(ctx context.Context, t tenant.ID, a Actor, id uuid
 	if body, ok := fields["body"]; ok && k.Channel == "email" && emailhtml.IsHTML(body) {
 		fields["body"] = emailhtml.Clean(body) // edited in the rich-text editor
 	}
-	if err := c.SetPiece(k, fields, comp.CheckPiece(k.Channel, k.Language, fields), FromManual, s.now()); err != nil {
+	source := FromManual
+	if fromRevision {
+		source = FromLLM
+	}
+	if err := c.SetPiece(k, fields, comp.CheckPiece(k.Channel, k.Language, fields), source, s.now()); err != nil {
 		return nil, err
 	}
 	if err := s.store.Save(ctx, t, c, version); err != nil {
@@ -439,4 +444,121 @@ func (s *Service) load(ctx context.Context, t tenant.ID, id uuid.UUID, version i
 		return nil, ErrVersion
 	}
 	return c, nil
+}
+
+// ProposePlanRevision asks Claude to change the plan as the marketer instructs. Nothing is saved: the
+// marketer reviews the proposal and accepts it through UpdatePlan, which checks it again.
+func (s *Service) ProposePlanRevision(ctx context.Context, t tenant.ID, a Actor, id uuid.UUID, instruction, scenario string) (composer.PlanRevision, *PlanFailure, error) {
+	if err := a.require(access.WriteCampaigns); err != nil {
+		return composer.PlanRevision{}, nil, err
+	}
+	c, err := s.store.Get(ctx, t, id)
+	if err != nil {
+		return composer.PlanRevision{}, nil, err
+	}
+	if c.plan == nil {
+		return composer.PlanRevision{}, nil, ErrNoPlan
+	}
+	if err := c.editable("revise"); err != nil {
+		return composer.PlanRevision{}, nil, err
+	}
+	st, err := s.settings.ForCampaigns(ctx, t)
+	if err != nil {
+		return composer.PlanRevision{}, nil, err
+	}
+	comp, err := s.composer(ctx)
+	if err != nil {
+		return composer.PlanRevision{}, nil, err
+	}
+	loc, err := time.LoadLocation(st.Timezone)
+	if err != nil {
+		loc = time.UTC
+	}
+	rev, err := comp.RevisePlan(ctx, composer.RevisePlanInput{
+		Current: *c.plan, Instruction: instruction, Now: s.now().In(loc), Timezone: st.Timezone,
+		AllowedChannels: a.Membership.Channels, EnabledLanguages: c.languages, Scenario: scenario, Call: composer.CallInfo{CampaignID: &id},
+	})
+	switch {
+	case err == nil:
+		s.audit.Record(ctx, t, a.UserID, "campaign.plan_revision_proposed", "campaign", id.String(), map[string]any{"changes": rev.Changes})
+		return rev, nil, nil
+	case composer.IsModelError(err):
+		return rev, &PlanFailure{Err: err, Problems: rev.Problems, Attempts: rev.Attempts}, nil
+	}
+	return rev, nil, err
+}
+
+// Proposal is revised content for one language and variant, not saved yet.
+type Proposal struct {
+	Language string
+	Variant  string
+	Pieces   []composer.Piece
+	Err      error
+}
+
+// ReviseContent rewrites the selected content as the marketer instructs and reports each proposal
+// through emit. Nothing is saved: the marketer accepts proposals piece by piece (UpdatePiece).
+func (s *Service) ReviseContent(ctx context.Context, t tenant.ID, a Actor, id uuid.UUID, only []Only, instruction, scenario string, emit func(Event, *Proposal)) error {
+	if err := a.require(access.WriteCampaigns); err != nil {
+		return err
+	}
+	comp, err := s.composer(ctx)
+	if err != nil {
+		return err
+	}
+	c, err := s.store.Get(ctx, t, id)
+	if err != nil {
+		return err
+	}
+	if c.plan == nil {
+		return ErrNoPlan
+	}
+	if err := c.editable("revise"); err != nil {
+		return err
+	}
+	if !a.Membership.AllowsChannels(c.plan.Channels) {
+		return ErrNotAllowed
+	}
+	var mu sync.Mutex
+	g, gctx := errgroup.WithContext(ctx)
+	g.SetLimit(s.concurrency)
+	for _, lang := range c.languages {
+		for _, v := range c.plan.Variants {
+			if len(only) > 0 && !contains(only, Only{lang, v.Key}) {
+				continue
+			}
+			current := map[string]map[string]string{}
+			for _, ch := range c.plan.Channels {
+				if p, ok := c.Piece(Key{Channel: ch, Language: lang, Variant: v.Key}); ok {
+					current[ch] = p.Fields
+				}
+			}
+			g.Go(func() error {
+				mu.Lock()
+				emit(Event{Kind: "piece_started", Language: lang, Variant: v.Key}, nil)
+				mu.Unlock()
+				res, err := comp.GenerateContent(gctx, composer.ContentInput{
+					Brief: c.brief, Plan: *c.plan, Language: lang, Variant: v, Scenario: scenario,
+					Instruction: instruction, Current: current, Call: composer.CallInfo{CampaignID: &id},
+				}, func(text string) error {
+					mu.Lock()
+					defer mu.Unlock()
+					emit(Event{Kind: "delta", Language: lang, Variant: v.Key, Text: text}, nil)
+					return nil
+				})
+				if err != nil && !composer.IsModelError(err) && !errors.Is(err, composer.ErrInvalid) {
+					res.Pieces = nil
+				}
+				mu.Lock()
+				defer mu.Unlock()
+				emit(Event{Kind: "proposal", Language: lang, Variant: v.Key}, &Proposal{Language: lang, Variant: v.Key, Pieces: res.Pieces, Err: err})
+				return nil
+			})
+		}
+	}
+	if err := g.Wait(); err != nil {
+		return err
+	}
+	s.audit.Record(ctx, t, a.UserID, "campaign.content_revision_proposed", "campaign", id.String(), map[string]any{"instruction_length": len(instruction)})
+	return nil
 }

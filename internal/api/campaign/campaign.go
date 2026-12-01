@@ -148,30 +148,63 @@ func (c *Campaign) editable(action string) error {
 	return &StatusError{Action: action, Status: c.status}
 }
 
-// SetPlan replaces the plan. The content grid follows the plan: pieces for keys that still exist are
-// kept but marked stale, new keys start pending, and any approval is withdrawn.
+// SetPlan replaces the plan. Content follows only where it has to: a new segment or schedule keeps
+// it; a new tone or new campaign values make every piece out of date; a variant whose angle changed
+// goes out of date; new keys start pending. Any approval is withdrawn.
 func (c *Campaign) SetPlan(p composer.Plan, now time.Time) error {
 	if err := c.editable("change the plan of"); err != nil {
 		return err
 	}
+	old := c.plan
 	c.plan = &p
 	if p.Name != "" {
 		c.name = p.Name
 	}
+	toneOrValues := old == nil || old.Tone != p.Tone || !sameVars(old.CampaignVars, p.CampaignVars)
+	angles := map[string]string{}
+	if old != nil {
+		for _, v := range old.Variants {
+			angles[v.Key] = v.Angle
+		}
+	}
 	grid := map[Key]*Piece{}
 	for _, k := range c.grid() {
-		if old, ok := c.pieces[k]; ok && len(old.Fields) > 0 {
-			old.Status, old.Problems, old.UpdatedAt = Stale, nil, now
-			grid[k] = old
-			continue
+		prev, ok := c.pieces[k]
+		switch {
+		case ok && len(prev.Fields) > 0 && !toneOrValues && angles[k.Variant] == angleOf(p, k.Variant):
+			grid[k] = prev // still fits the plan
+		case ok && len(prev.Fields) > 0:
+			prev.Status, prev.Problems, prev.UpdatedAt = Stale, nil, now
+			grid[k] = prev
+		default:
+			grid[k] = &Piece{Key: k, Fields: map[string]string{}, Status: Pending, Source: FromLLM, UpdatedAt: now}
 		}
-		grid[k] = &Piece{Key: k, Fields: map[string]string{}, Status: Pending, Source: FromLLM, UpdatedAt: now}
 	}
 	c.pieces = grid
 	c.approval = nil
 	c.status = Draft
+	c.recompute()
 	c.touch(now)
 	return nil
+}
+
+func angleOf(p composer.Plan, key string) string {
+	for _, v := range p.Variants {
+		if v.Key == key {
+			return v.Angle
+		}
+	}
+	return ""
+}
+
+func sameVars(a, b composer.CampaignVars) bool {
+	same := a.CouponCode == b.CouponCode && a.ExpiryDate == b.ExpiryDate
+	switch {
+	case a.Discount == nil || b.Discount == nil:
+		return same && a.Discount == b.Discount
+	default:
+		return same && *a.Discount == *b.Discount
+	}
 }
 
 // grid lists every channel × language × variant of the plan.

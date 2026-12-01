@@ -1,6 +1,7 @@
 package composer
 
 import (
+	"encoding/json"
 	"fmt"
 	"slices"
 	"strings"
@@ -24,6 +25,9 @@ type ContentInput struct {
 	Variant  Variant
 	Call     CallInfo
 	Scenario string
+	// Instruction and Current turn the call into a revision of the current content.
+	Instruction string
+	Current     map[string]map[string]string // channel → fields
 }
 
 // Piece is the content of one channel for one language and variant.
@@ -75,7 +79,15 @@ func (in ContentInput) userMessage() string {
 <brief>
 %s
 </brief>`, in.Language, strings.Join(in.Plan.Channels, ", "), personalize.SMSBudget(in.Language),
-		in.Variant.Key, in.Variant.Angle, in.Plan.Tone, strings.Join(vars, "; "), in.Brief)
+		in.Variant.Key, in.Variant.Angle, in.Plan.Tone, strings.Join(vars, "; "), in.Brief) + in.revision()
+}
+
+func (in ContentInput) revision() string {
+	if in.Instruction == "" {
+		return ""
+	}
+	current, _ := json.Marshal(in.Current) // plain maps
+	return "\n<current_content>\n" + string(current) + "\n</current_content>\n<instruction>\n" + in.Instruction + "\n</instruction>"
 }
 
 // CheckPiece checks one channel's fields: template syntax, known placeholders, limits at maximum

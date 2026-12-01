@@ -105,3 +105,35 @@ func TestContentStreamsThroughTheMock(t *testing.T) {
 		})
 	}
 }
+
+func TestRevisionsThroughTheMock(t *testing.T) {
+	c := newComposer(t)
+	ctx := context.Background()
+	now := time.Date(2026, 11, 30, 14, 0, 0, 0, time.UTC)
+	first, err := c.ExtractPlan(ctx, composer.PlanInput{Brief: brief, Now: now, Timezone: "Europe/Istanbul", AllowedChannels: []string{"sms", "email"}, EnabledLanguages: []string{"tr", "en"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	rev, err := c.RevisePlan(ctx, composer.RevisePlanInput{
+		Current: first.Plan, Instruction: "Ankara'yı da ekle, indirim %40 olsun", Now: now, Timezone: "Europe/Istanbul",
+		AllowedChannels: []string{"sms", "email"}, EnabledLanguages: []string{"tr", "en"},
+	})
+	if err != nil {
+		t.Fatalf("RevisePlan() = %v %v", err, rev.Problems)
+	}
+	seg := string(rev.Plan.Segment)
+	if !strings.Contains(seg, "Ankara") || !strings.Contains(seg, "İstanbul") || *rev.Plan.CampaignVars.Discount != 40 || len(rev.Changes) < 2 ||
+		!strings.Contains(seg, "cart_open") {
+		t.Errorf("revision = %s, discount %v, changes %v", seg, *rev.Plan.CampaignVars.Discount, rev.Changes)
+	}
+
+	discount := 30
+	plan := composer.Plan{Channels: []string{"sms"}, Tone: "samimi", CampaignVars: composer.CampaignVars{Discount: &discount}}
+	res, err := c.GenerateContent(ctx, composer.ContentInput{
+		Brief: brief, Plan: plan, Language: "tr", Variant: composer.Variant{Key: "A", Angle: "samimi", Weight: 100},
+		Instruction: "Ücretsiz kargoyu da belirt", Current: map[string]map[string]string{"sms": {"text": "Merhaba {{ link }}"}},
+	}, func(string) error { return nil })
+	if err != nil || !strings.Contains(res.Pieces[0].Fields["text"], "kargo") {
+		t.Errorf("content revision = %v, %v", res.Pieces, err)
+	}
+}

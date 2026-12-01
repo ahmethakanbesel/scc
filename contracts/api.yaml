@@ -183,6 +183,57 @@ paths:
               schema: { $ref: "#/components/schemas/CheckFailure" }
         default: { $ref: "#/components/responses/Error" }
 
+  /t/{tenant}/campaigns/{campaign_id}/plan/revise:
+    post:
+      operationId: revisePlan
+      summary: Ask Claude to change the plan as instructed; returns a proposal, saves nothing
+      parameters:
+        - $ref: "#/components/parameters/Tenant"
+        - $ref: "#/components/parameters/CampaignID"
+        - $ref: "#/components/parameters/MockScenario"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/RevisionRequest" }
+      responses:
+        "200":
+          description: The proposed plan and what changed; accept it with PUT …/plan
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/PlanRevision" }
+        "422":
+          description: No valid proposal after the retries, or the model declined
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/CheckFailure" }
+        default: { $ref: "#/components/responses/Error" }
+
+  /t/{tenant}/campaigns/{campaign_id}/content/revise:
+    post:
+      operationId: reviseContent
+      summary: Ask Claude to rewrite content as instructed; proposals stream as server-sent events
+      description: |
+        Events: `piece_started` {language, variant}, `delta` {language, variant, text},
+        `proposal` {language, variant, pieces, code?}, `done`, `error` {code}. Nothing is saved; accept a
+        proposed piece with PUT …/content/{channel}/{language}/{variant} and `from_revision: true`.
+      parameters:
+        - $ref: "#/components/parameters/Tenant"
+        - $ref: "#/components/parameters/CampaignID"
+        - $ref: "#/components/parameters/MockScenario"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/RevisionRequest" }
+      responses:
+        "200":
+          description: Event stream
+          content:
+            text/event-stream:
+              schema: { type: string }
+        default: { $ref: "#/components/responses/Error" }
+
   /t/{tenant}/campaigns/{campaign_id}/content/generate:
     post:
       operationId: generateContent
@@ -961,6 +1012,33 @@ components:
           type: object
           additionalProperties: { type: string }
         version: { type: integer }
+        from_revision: { type: boolean, description: The fields are an accepted revision proposal, not a hand edit }
+
+    RevisionRequest:
+      type: object
+      required: [instruction]
+      additionalProperties: false
+      properties:
+        instruction: { type: string, minLength: 3, maxLength: 1000 }
+        only:
+          type: array
+          description: Content revisions only; empty means every language and variant
+          items:
+            type: object
+            required: [language, variant]
+            properties:
+              language: { type: string }
+              variant: { type: string }
+
+    PlanRevision:
+      type: object
+      required: [plan, changes, attempts]
+      properties:
+        plan: { $ref: "#/components/schemas/Plan" }
+        changes:
+          type: array
+          items: { type: string }
+        attempts: { type: integer }
 
     VersionRequest:
       type: object

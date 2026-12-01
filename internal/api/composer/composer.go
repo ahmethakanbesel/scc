@@ -40,6 +40,12 @@ type Composer struct {
 	contentPrompt prompts.Prompt
 	contentSystem string
 	maxLens       map[string]int
+
+	revisePrompt   prompts.Prompt
+	reviseSystem   string
+	reviseSchema   *jsonschema.Schema
+	contentRevise  prompts.Prompt
+	contentReviseS string
 }
 
 // New prepares the prompts and schemas from the catalog. The rendered system prompts stay the same
@@ -75,6 +81,23 @@ func New(llm LLM, rules RuleChecker, cat Catalog, cfg Config) (*Composer, error)
 	c.contentSystem = c.contentPrompt.Render(map[string]string{
 		"variables": variablesText(cat), "schema": string(contentSchema),
 	})
+
+	if c.revisePrompt, err = prompts.Load(prompts.PlanRevision, 1); err != nil {
+		return nil, err
+	}
+	if c.contentRevise, err = prompts.Load(prompts.ContentRevision, 1); err != nil {
+		return nil, err
+	}
+	reviseDoc := revisionSchema(schemaDoc)
+	reviseJSON, err := json.Marshal(reviseDoc)
+	if err != nil {
+		return nil, err
+	}
+	if c.reviseSchema, err = compileSchema(reviseDoc); err != nil {
+		return nil, fmt.Errorf("revision schema: %w", err)
+	}
+	c.reviseSystem = c.revisePrompt.Render(map[string]string{"catalog": catalogText(cat), "schema": string(reviseJSON)})
+	c.contentReviseS = c.contentRevise.Render(map[string]string{"variables": variablesText(cat), "schema": string(contentSchema)})
 	return c, nil
 }
 
@@ -128,12 +151,17 @@ type ContentResult struct {
 	Problems []Problem
 }
 
-// GenerateContent writes every channel for one language and variant, streaming text to onText. Pieces
-// that still fail after the retries are returned with their problems for manual editing.
+// GenerateContent writes every channel for one language and variant, streaming text to onText. With an
+// instruction it revises in.Current instead. Pieces that still fail after the retries are returned
+// with their problems for manual editing.
 func (c *Composer) GenerateContent(ctx context.Context, in ContentInput, onText func(string) error) (ContentResult, error) {
 	msgs := []Message{{Role: User, Text: in.userMessage()}}
-	in.Call.PromptID, in.Call.PromptVersion = c.contentPrompt.ID, c.contentPrompt.Version
-	in.Call.TemplateHash = c.contentPrompt.Hash
+	system, prompt := c.contentSystem, c.contentPrompt
+	if in.Instruction != "" {
+		system, prompt = c.contentReviseS, c.contentRevise
+	}
+	in.Call.PromptID, in.Call.PromptVersion = prompt.ID, prompt.Version
+	in.Call.TemplateHash = prompt.Hash
 	in.Call.SchemaHash = c.planSchemaHash
 	in.Call.InputVars = map[string]any{"language": in.Language, "variant": in.Variant, "channels": in.Plan.Channels, "tone": in.Plan.Tone}
 	var res ContentResult
@@ -143,7 +171,7 @@ func (c *Composer) GenerateContent(ctx context.Context, in ContentInput, onText 
 		call.Attempt = attempt
 		resp, err := c.llm.Stream(ctx, Request{
 			Model: c.cfg.ContentModel, Effort: c.cfg.ContentEffort, MaxTokens: c.cfg.MaxTokens,
-			System: c.contentSystem, Messages: msgs, Scenario: in.Scenario, Call: call,
+			System: system, Messages: msgs, Scenario: in.Scenario, Call: call,
 		}, onText)
 		if err != nil {
 			return res, err

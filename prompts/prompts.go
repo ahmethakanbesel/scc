@@ -25,6 +25,8 @@ type Prompt struct {
 const (
 	PlanExtraction    = "plan_extraction"
 	ContentGeneration = "content_generation"
+	PlanRevision      = "plan_revision"
+	ContentRevision   = "content_revision"
 )
 
 // Load returns a prompt version.

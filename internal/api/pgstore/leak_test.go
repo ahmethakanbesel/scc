@@ -77,6 +77,10 @@ func TestStoresDontLeakAcrossTenants(t *testing.T) {
 		t.Fatal(err)
 	}
 	memberStore := pgstore.NewMemberStore(db)
+	// The revision use cases load the campaign before any model call, so no composer is needed here.
+	noComposer := func(context.Context) (campaign.Composer, error) { return nil, nil }
+	svc := campaign.NewService(campaigns, noComposer, nil, nil, pgstore.NewAuditStore(db, slog.New(slog.DiscardHandler)), 1, time.Now)
+	actorB := campaign.Actor{UserID: userB, Membership: access.Membership{TenantID: b, Role: access.Admin, Channels: []string{"sms"}}}
 
 	tests := []struct {
 		name string
@@ -103,6 +107,19 @@ func TestStoresDontLeakAcrossTenants(t *testing.T) {
 		{"campaign piece", func() error {
 			if err := campaigns.SavePiece(ctx, tb, c.ID(), campaign.Piece{Key: campaign.Key{Channel: "sms", Language: "tr", Variant: "A"}}); err == nil {
 				return errors.New("B wrote a piece into A's campaign")
+			}
+			return nil
+		}},
+		{"plan revision", func() error {
+			if _, _, err := svc.ProposePlanRevision(ctx, tb, actorB, c.ID(), "add Ankara", ""); !errors.Is(err, campaign.ErrNotFound) {
+				return errors.New("B revised A's plan")
+			}
+			return nil
+		}},
+		{"content revision", func() error {
+			err := svc.ReviseContent(ctx, tb, actorB, c.ID(), nil, "shorter", "", func(campaign.Event, *campaign.Proposal) {})
+			if !errors.Is(err, campaign.ErrNotFound) {
+				return errors.New("B revised A's content")
 			}
 			return nil
 		}},

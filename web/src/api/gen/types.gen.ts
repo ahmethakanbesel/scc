@@ -209,6 +209,27 @@ export type UpdatePieceRequest = {
         [key: string]: string;
     };
     version: number;
+    /**
+     * The fields are an accepted revision proposal
+     */
+    from_revision?: boolean;
+};
+
+export type RevisionRequest = {
+    instruction: string;
+    /**
+     * Content revisions only; empty means every language and variant
+     */
+    only?: Array<{
+        language: string;
+        variant: string;
+    }>;
+};
+
+export type PlanRevision = {
+    plan: Plan;
+    changes: Array<string>;
+    attempts: number;
 };
 
 export type VersionRequest = {
@@ -608,6 +629,84 @@ export type UpdatePlanResponses = {
 };
 
 export type UpdatePlanResponse = UpdatePlanResponses[keyof UpdatePlanResponses];
+
+export type RevisePlanData = {
+    body: RevisionRequest;
+    headers?: {
+        /**
+         * Mock LLM scenario (dev and test only; ignored in prod)
+         */
+        'X-Mock-Scenario'?: string;
+    };
+    path: {
+        /**
+         * Tenant slug
+         */
+        tenant: string;
+        campaign_id: string;
+    };
+    query?: never;
+    url: '/t/{tenant}/campaigns/{campaign_id}/plan/revise';
+};
+
+export type RevisePlanErrors = {
+    /**
+     * No valid proposal after the retries, or the model declined
+     */
+    422: CheckFailure;
+    /**
+     * Error
+     */
+    default: Error;
+};
+
+export type RevisePlanError = RevisePlanErrors[keyof RevisePlanErrors];
+
+export type RevisePlanResponses = {
+    /**
+     * The proposed plan and what changed; accept it with PUT …/plan
+     */
+    200: PlanRevision;
+};
+
+export type RevisePlanResponse = RevisePlanResponses[keyof RevisePlanResponses];
+
+export type ReviseContentData = {
+    body: RevisionRequest;
+    headers?: {
+        /**
+         * Mock LLM scenario (dev and test only; ignored in prod)
+         */
+        'X-Mock-Scenario'?: string;
+    };
+    path: {
+        /**
+         * Tenant slug
+         */
+        tenant: string;
+        campaign_id: string;
+    };
+    query?: never;
+    url: '/t/{tenant}/campaigns/{campaign_id}/content/revise';
+};
+
+export type ReviseContentErrors = {
+    /**
+     * Error
+     */
+    default: Error;
+};
+
+export type ReviseContentError = ReviseContentErrors[keyof ReviseContentErrors];
+
+export type ReviseContentResponses = {
+    /**
+     * Event stream
+     */
+    200: string;
+};
+
+export type ReviseContentResponse = ReviseContentResponses[keyof ReviseContentResponses];
 
 export type GenerateContentData = {
     body?: GenerateRequest;

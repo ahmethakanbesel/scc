@@ -526,6 +526,13 @@ type Plan struct {
 	Variants    []Variant `json:"variants"`
 }
 
+// PlanRevision defines model for PlanRevision.
+type PlanRevision struct {
+	Attempts int      `json:"attempts"`
+	Changes  []string `json:"changes"`
+	Plan     Plan     `json:"plan"`
+}
+
 // PreviewRequest defines model for PreviewRequest.
 type PreviewRequest struct {
 	Rule Rule `json:"rule"`
@@ -546,6 +553,17 @@ type Reach struct {
 	Samples    []Sample         `json:"samples"`
 	Sms        int64            `json:"sms"`
 	Total      int64            `json:"total"`
+}
+
+// RevisionRequest defines model for RevisionRequest.
+type RevisionRequest struct {
+	Instruction string `json:"instruction"`
+
+	// Only Content revisions only; empty means every language and variant
+	Only *[]struct {
+		Language string `json:"language"`
+		Variant  string `json:"variant"`
+	} `json:"only,omitempty"`
 }
 
 // Role defines model for Role.
@@ -580,8 +598,11 @@ type SettingsFallbackLanguage string
 
 // UpdatePieceRequest defines model for UpdatePieceRequest.
 type UpdatePieceRequest struct {
-	Fields  map[string]string `json:"fields"`
-	Version int               `json:"version"`
+	Fields map[string]string `json:"fields"`
+
+	// FromRevision The fields are an accepted revision proposal
+	FromRevision *bool `json:"from_revision,omitempty"`
+	Version      int   `json:"version"`
 }
 
 // UpdatePlanRequest defines model for UpdatePlanRequest.
@@ -647,6 +668,12 @@ type GenerateContentParams struct {
 	XMockScenario *MockScenario `json:"X-Mock-Scenario,omitempty"`
 }
 
+// ReviseContentParams defines parameters for ReviseContent.
+type ReviseContentParams struct {
+	// XMockScenario Mock LLM scenario (dev and test only; ignored in prod)
+	XMockScenario *MockScenario `json:"X-Mock-Scenario,omitempty"`
+}
+
 // ControlDispatchParams defines parameters for ControlDispatch.
 type ControlDispatchParams struct {
 	IdempotencyKey *IdempotencyKey `json:"Idempotency-Key,omitempty"`
@@ -675,6 +702,12 @@ type RetryMessagesJSONBody struct {
 // RetryMessagesParams defines parameters for RetryMessages.
 type RetryMessagesParams struct {
 	IdempotencyKey *IdempotencyKey `json:"Idempotency-Key,omitempty"`
+}
+
+// RevisePlanParams defines parameters for RevisePlan.
+type RevisePlanParams struct {
+	// XMockScenario Mock LLM scenario (dev and test only; ignored in prod)
+	XMockScenario *MockScenario `json:"X-Mock-Scenario,omitempty"`
 }
 
 // CreateIngestKeyJSONBody defines body for CreateIngestKey for application/json ContentType.
@@ -717,6 +750,9 @@ type CancelCampaignJSONRequestBody = VersionRequest
 // GenerateContentJSONRequestBody defines body for GenerateContent for application/json ContentType.
 type GenerateContentJSONRequestBody = GenerateRequest
 
+// ReviseContentJSONRequestBody defines body for ReviseContent for application/json ContentType.
+type ReviseContentJSONRequestBody = RevisionRequest
+
 // UpdatePieceJSONRequestBody defines body for UpdatePiece for application/json ContentType.
 type UpdatePieceJSONRequestBody = UpdatePieceRequest
 
@@ -728,6 +764,9 @@ type RetryMessagesJSONRequestBody RetryMessagesJSONBody
 
 // UpdatePlanJSONRequestBody defines body for UpdatePlan for application/json ContentType.
 type UpdatePlanJSONRequestBody = UpdatePlanRequest
+
+// RevisePlanJSONRequestBody defines body for RevisePlan for application/json ContentType.
+type RevisePlanJSONRequestBody = RevisionRequest
 
 // CreateIngestKeyJSONRequestBody defines body for CreateIngestKey for application/json ContentType.
 type CreateIngestKeyJSONRequestBody CreateIngestKeyJSONBody
@@ -782,6 +821,9 @@ type ServerInterface interface {
 	// GenerateContent Write every piece (or the given ones); progress streams as server-sent events
 	// (POST /t/{tenant}/campaigns/{campaign_id}/content/generate)
 	GenerateContent(w http.ResponseWriter, r *http.Request, tenant Tenant, campaignId CampaignID, params GenerateContentParams)
+	// ReviseContent Ask Claude to rewrite content as instructed; proposals stream as server-sent events
+	// (POST /t/{tenant}/campaigns/{campaign_id}/content/revise)
+	ReviseContent(w http.ResponseWriter, r *http.Request, tenant Tenant, campaignId CampaignID, params ReviseContentParams)
 	// UpdatePiece Save a hand-edited piece; it is checked like generated content
 	// (PUT /t/{tenant}/campaigns/{campaign_id}/content/{channel}/{language}/{variant})
 	UpdatePiece(w http.ResponseWriter, r *http.Request, tenant Tenant, campaignId CampaignID, channel Channel, language string, variant string)
@@ -809,6 +851,9 @@ type ServerInterface interface {
 	// UpdatePlan Replace the plan after manual edits; content becomes out of date
 	// (PUT /t/{tenant}/campaigns/{campaign_id}/plan)
 	UpdatePlan(w http.ResponseWriter, r *http.Request, tenant Tenant, campaignId CampaignID)
+	// RevisePlan Ask Claude to change the plan as instructed; returns a proposal, saves nothing
+	// (POST /t/{tenant}/campaigns/{campaign_id}/plan/revise)
+	RevisePlan(w http.ResponseWriter, r *http.Request, tenant Tenant, campaignId CampaignID, params RevisePlanParams)
 
 	// (GET /t/{tenant}/catalog)
 	GetCatalog(w http.ResponseWriter, r *http.Request, tenant Tenant)
@@ -1268,6 +1313,65 @@ func (siw *ServerInterfaceWrapper) GenerateContent(w http.ResponseWriter, r *htt
 
 	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		siw.Handler.GenerateContent(w, r, tenant, campaignId, params)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// ReviseContent operation middleware
+func (siw *ServerInterfaceWrapper) ReviseContent(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "tenant" -------------
+	var tenant Tenant
+
+	err = runtime.BindStyledParameterWithOptions("simple", "tenant", r.PathValue("tenant"), &tenant, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "tenant", Err: err})
+		return
+	}
+
+	// ------------- Path parameter "campaign_id" -------------
+	var campaignId CampaignID
+
+	err = runtime.BindStyledParameterWithOptions("simple", "campaign_id", r.PathValue("campaign_id"), &campaignId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "uuid", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "campaign_id", Err: err})
+		return
+	}
+
+	// Parameter object where we will unmarshal all parameters from the context
+	var params ReviseContentParams
+
+	headers := r.Header
+
+	// ------------- Optional header parameter "X-Mock-Scenario" -------------
+	if valueList, found := headers[http.CanonicalHeaderKey("X-Mock-Scenario")]; found {
+		var XMockScenario MockScenario
+		n := len(valueList)
+		if n != 1 {
+			siw.ErrorHandlerFunc(w, r, &TooManyValuesForParamError{ParamName: "X-Mock-Scenario", Count: n})
+			return
+		}
+
+		err = runtime.BindStyledParameterWithOptions("simple", "X-Mock-Scenario", valueList[0], &XMockScenario, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationHeader, Explode: false, Required: false, Type: "string", Format: ""})
+		if err != nil {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "X-Mock-Scenario", Err: err})
+			return
+		}
+
+		params.XMockScenario = &XMockScenario
+
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.ReviseContent(w, r, tenant, campaignId, params)
 	}))
 
 	for _, middleware := range siw.HandlerMiddlewares {
@@ -1742,6 +1846,65 @@ func (siw *ServerInterfaceWrapper) UpdatePlan(w http.ResponseWriter, r *http.Req
 	handler.ServeHTTP(w, r)
 }
 
+// RevisePlan operation middleware
+func (siw *ServerInterfaceWrapper) RevisePlan(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "tenant" -------------
+	var tenant Tenant
+
+	err = runtime.BindStyledParameterWithOptions("simple", "tenant", r.PathValue("tenant"), &tenant, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "tenant", Err: err})
+		return
+	}
+
+	// ------------- Path parameter "campaign_id" -------------
+	var campaignId CampaignID
+
+	err = runtime.BindStyledParameterWithOptions("simple", "campaign_id", r.PathValue("campaign_id"), &campaignId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "uuid", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "campaign_id", Err: err})
+		return
+	}
+
+	// Parameter object where we will unmarshal all parameters from the context
+	var params RevisePlanParams
+
+	headers := r.Header
+
+	// ------------- Optional header parameter "X-Mock-Scenario" -------------
+	if valueList, found := headers[http.CanonicalHeaderKey("X-Mock-Scenario")]; found {
+		var XMockScenario MockScenario
+		n := len(valueList)
+		if n != 1 {
+			siw.ErrorHandlerFunc(w, r, &TooManyValuesForParamError{ParamName: "X-Mock-Scenario", Count: n})
+			return
+		}
+
+		err = runtime.BindStyledParameterWithOptions("simple", "X-Mock-Scenario", valueList[0], &XMockScenario, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationHeader, Explode: false, Required: false, Type: "string", Format: ""})
+		if err != nil {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "X-Mock-Scenario", Err: err})
+			return
+		}
+
+		params.XMockScenario = &XMockScenario
+
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.RevisePlan(w, r, tenant, campaignId, params)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
 // GetCatalog operation middleware
 func (siw *ServerInterfaceWrapper) GetCatalog(w http.ResponseWriter, r *http.Request) {
 
@@ -2185,6 +2348,8 @@ func HandlerWithOptions(si ServerInterface, options StdHTTPServerOptions) http.H
 	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/t/{tenant}/campaigns", wrapper.CreateCampaign)
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/t/{tenant}/campaigns/{campaign_id}", wrapper.GetCampaign)
 	m.HandleFunc(http.MethodPut+" "+options.BaseURL+"/t/{tenant}/campaigns/{campaign_id}/plan", wrapper.UpdatePlan)
+	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/t/{tenant}/campaigns/{campaign_id}/plan/revise", wrapper.RevisePlan)
+	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/t/{tenant}/campaigns/{campaign_id}/content/revise", wrapper.ReviseContent)
 	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/t/{tenant}/campaigns/{campaign_id}/content/generate", wrapper.GenerateContent)
 	m.HandleFunc(http.MethodPut+" "+options.BaseURL+"/t/{tenant}/campaigns/{campaign_id}/content/{channel}/{language}/{variant}", wrapper.UpdatePiece)
 	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/t/{tenant}/campaigns/{campaign_id}/approve", wrapper.ApproveCampaign)
@@ -2817,6 +2982,77 @@ func (response GenerateContentdefaultJSONResponse) VisitGenerateContentResponse(
 	return err
 }
 
+type ReviseContentRequestObject struct {
+	Tenant     Tenant     `json:"tenant"`
+	CampaignId CampaignID `json:"campaign_id"`
+	Params     ReviseContentParams
+	Body       *ReviseContentJSONRequestBody
+}
+
+type ReviseContentResponseObject interface {
+	VisitReviseContentResponse(w http.ResponseWriter) error
+}
+
+type ReviseContent200TexteventStreamResponse struct {
+	Body          io.Reader
+	ContentLength int64
+}
+
+func (response ReviseContent200TexteventStreamResponse) VisitReviseContentResponse(w http.ResponseWriter) error {
+
+	w.Header().Set("Content-Type", "text/event-stream")
+	if response.ContentLength != 0 {
+		w.Header().Set("Content-Length", fmt.Sprint(response.ContentLength))
+	}
+	w.WriteHeader(200)
+
+	if closer, ok := response.Body.(io.ReadCloser); ok {
+		defer closer.Close()
+	}
+	flusher, ok := w.(http.Flusher)
+	if !ok {
+		// If w doesn't support flushing, fall back to io.Copy.
+		_, err := io.Copy(w, response.Body)
+		return err
+	}
+	// text/event-stream messages are typically small; use a
+	// modest buffer and flush after each chunk so clients see
+	// events immediately instead of waiting on OS buffering.
+	buf := make([]byte, 4096)
+	for {
+		n, err := response.Body.Read(buf)
+		if n > 0 {
+			if _, writeErr := w.Write(buf[:n]); writeErr != nil {
+				return writeErr
+			}
+			flusher.Flush()
+		}
+		if err != nil {
+			if err == io.EOF {
+				return nil
+			}
+			return err
+		}
+	}
+}
+
+type ReviseContentdefaultJSONResponse struct {
+	Body       Error
+	StatusCode int
+}
+
+func (response ReviseContentdefaultJSONResponse) VisitReviseContentResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(response.StatusCode)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
 type UpdatePieceRequestObject struct {
 	Tenant     Tenant     `json:"tenant"`
 	CampaignId CampaignID `json:"campaign_id"`
@@ -3301,6 +3537,62 @@ type UpdatePlandefaultJSONResponse struct {
 }
 
 func (response UpdatePlandefaultJSONResponse) VisitUpdatePlanResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(response.StatusCode)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type RevisePlanRequestObject struct {
+	Tenant     Tenant     `json:"tenant"`
+	CampaignId CampaignID `json:"campaign_id"`
+	Params     RevisePlanParams
+	Body       *RevisePlanJSONRequestBody
+}
+
+type RevisePlanResponseObject interface {
+	VisitRevisePlanResponse(w http.ResponseWriter) error
+}
+
+type RevisePlan200JSONResponse PlanRevision
+
+func (response RevisePlan200JSONResponse) VisitRevisePlanResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type RevisePlan422JSONResponse CheckFailure
+
+func (response RevisePlan422JSONResponse) VisitRevisePlanResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(422)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type RevisePlandefaultJSONResponse struct {
+	Body       Error
+	StatusCode int
+}
+
+func (response RevisePlandefaultJSONResponse) VisitRevisePlanResponse(w http.ResponseWriter) error {
 
 	var buf bytes.Buffer
 	if err := runtime.JSONMarshalWrite(&buf, response.Body); err != nil {
@@ -3826,6 +4118,9 @@ type StrictServerInterface interface {
 	// GenerateContent Write every piece (or the given ones); progress streams as server-sent events
 	// (POST /t/{tenant}/campaigns/{campaign_id}/content/generate)
 	GenerateContent(ctx context.Context, request GenerateContentRequestObject) (GenerateContentResponseObject, error)
+	// ReviseContent Ask Claude to rewrite content as instructed; proposals stream as server-sent events
+	// (POST /t/{tenant}/campaigns/{campaign_id}/content/revise)
+	ReviseContent(ctx context.Context, request ReviseContentRequestObject) (ReviseContentResponseObject, error)
 	// UpdatePiece Save a hand-edited piece; it is checked like generated content
 	// (PUT /t/{tenant}/campaigns/{campaign_id}/content/{channel}/{language}/{variant})
 	UpdatePiece(ctx context.Context, request UpdatePieceRequestObject) (UpdatePieceResponseObject, error)
@@ -3853,6 +4148,9 @@ type StrictServerInterface interface {
 	// UpdatePlan Replace the plan after manual edits; content becomes out of date
 	// (PUT /t/{tenant}/campaigns/{campaign_id}/plan)
 	UpdatePlan(ctx context.Context, request UpdatePlanRequestObject) (UpdatePlanResponseObject, error)
+	// RevisePlan Ask Claude to change the plan as instructed; returns a proposal, saves nothing
+	// (POST /t/{tenant}/campaigns/{campaign_id}/plan/revise)
+	RevisePlan(ctx context.Context, request RevisePlanRequestObject) (RevisePlanResponseObject, error)
 
 	// (GET /t/{tenant}/catalog)
 	GetCatalog(ctx context.Context, request GetCatalogRequestObject) (GetCatalogResponseObject, error)
@@ -4295,6 +4593,41 @@ func (sh *strictHandler) GenerateContent(w http.ResponseWriter, r *http.Request,
 	}
 }
 
+// ReviseContent operation middleware
+func (sh *strictHandler) ReviseContent(w http.ResponseWriter, r *http.Request, tenant Tenant, campaignId CampaignID, params ReviseContentParams) {
+	var request ReviseContentRequestObject
+
+	request.Tenant = tenant
+	request.CampaignId = campaignId
+	request.Params = params
+
+	var body ReviseContentJSONRequestBody
+	if err := runtime.BindJSONBody(r, &body); err != nil {
+		sh.options.RequestErrorHandlerFunc(w, r, fmt.Errorf("can't decode JSON body: %w", err))
+		return
+	}
+	request.Body = &body
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.ReviseContent(ctx, request.(ReviseContentRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "ReviseContent")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(ReviseContentResponseObject); ok {
+		if err := validResponse.VisitReviseContentResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
 // UpdatePiece operation middleware
 func (sh *strictHandler) UpdatePiece(w http.ResponseWriter, r *http.Request, tenant Tenant, campaignId CampaignID, channel Channel, language string, variant string) {
 	var request UpdatePieceRequestObject
@@ -4567,6 +4900,41 @@ func (sh *strictHandler) UpdatePlan(w http.ResponseWriter, r *http.Request, tena
 		sh.options.ResponseErrorHandlerFunc(w, r, err)
 	} else if validResponse, ok := response.(UpdatePlanResponseObject); ok {
 		if err := validResponse.VisitUpdatePlanResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// RevisePlan operation middleware
+func (sh *strictHandler) RevisePlan(w http.ResponseWriter, r *http.Request, tenant Tenant, campaignId CampaignID, params RevisePlanParams) {
+	var request RevisePlanRequestObject
+
+	request.Tenant = tenant
+	request.CampaignId = campaignId
+	request.Params = params
+
+	var body RevisePlanJSONRequestBody
+	if err := runtime.BindJSONBody(r, &body); err != nil {
+		sh.options.RequestErrorHandlerFunc(w, r, fmt.Errorf("can't decode JSON body: %w", err))
+		return
+	}
+	request.Body = &body
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.RevisePlan(ctx, request.(RevisePlanRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "RevisePlan")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(RevisePlanResponseObject); ok {
+		if err := validResponse.VisitRevisePlanResponse(w); err != nil {
 			sh.options.ResponseErrorHandlerFunc(w, r, err)
 		}
 	} else if response != nil {
@@ -4903,79 +5271,85 @@ func (sh *strictHandler) UpdateSettings(w http.ResponseWriter, r *http.Request, 
 // const string: with thousands of chunks the chained `+` fold is several
 // times slower for the Go compiler than parsing a slice literal.
 var swaggerSpec = []string{
-	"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",
+	"7D3pcuO4ma+C4k7VtKtoS30kldg/Uj2eY13bPeltZ3q3yu2VYPKThJgE2AAot+JVVZ4mD5Yn2cIpUgQl",
+	"UpY1yia/pmXi+PBd+E7MY5SwvGAUqBTR+WNUYI5zkMD1r0ucF5hM6dX36heh0XlUYDmL4ojiHKLzKLED",
+	"RiSN4ojDl5JwSKNzyUuII5HMIMdq6oTxHMvoPCpLPVIuCjVdSE7oNFou4+gqhbxgEmiy+A9Y+O1mgFPg",
+	"qw0rw07VuOomOf76DuhUzqLzl69+F9rkPUvurxOgmBOmZqQgEk4KSZjaS31F7969R8IOQS9SmCNMUyRB",
+	"SMRotrhAZEoZhxQRigrO0pMoDkP636dqvVO/XRXSJmR/AoqpbMJk/o5EVk6jOEQBaSZuQn6BpQSupv7P",
+	"DT79y/D097f2v6e3jy/j375afhMgyVItKQpGBWhe+IFzxtU/EkYlGFhxUWQkwQrWwZ+FAvixsu83HCbR",
+	"efRvgxWLDcxXMTCr6V3qB3Yf3AH03t9xwPegdy84K4BLYoBKZphSyAI4jaOcpaA+AC3z6PwmwqVUVGAF",
+	"0CiOkowJSKPbuDlRjRiVVJKsxroplnAqSQ5RYI6QWNZ2s+v7/WY4m4z0v29DnLmi3o0/lFvVHmU1j939",
+	"GRKptnUC2sQMLgrO5pCOsOx+Cj/pbhFE6R0nMAl+sUwxEhJnEGDjGaAiwxSps00hRXgigSM5A2Rnogcs",
+	"0AMnUmp02Q3uGMsAU70DByx7niclosAymSn1tF0LxVHHYRmm0xJPDaKJhFwEcWL/gDnHCzOtpMms5xGM",
+	"mAdWLwgkaxBsErgPangIKkWWrZMzQwMOOJltG/xRD7IyUW4FzLHwtRm9jKOySHtTeg5cEKOA7DdCJUyB",
+	"N6RLk1Rj1fGzh7RKWY/gdd5e7VXjyRrYm0T12mPFqYqU44nR4DhdRCspjFYso/bCNIEsa9FZfvUyzzFf",
+	"tGrK7gxzaSaEWGYXUewsWvuUEXWWtMyg12qHY9sNnOk50tNtN277hLkIMAMrC0ZHib0hQ3ozYSWVlY9e",
+	"nOIIvhaEL0apvfGahwpAI3HGpk1AJgSytAdPmnV+VLNCjDnHnOC7DHqv+MlObC66RiMLcHWr2/YDG0Ab",
+	"p27lVzUIS8Z7Xizmd2DgHGdlv1tq7biWG/WYKngbzuxR2Th2jr+OMqBhpmqXYVbypIXRAqDa4bHfLQjq",
+	"ymx0SljkiqqQY5KFFewMkvsfMclKHjgalhLyQorw2Zyc1W0idfGOCJ3jjKQxUiZeNuIwKQX4n5KXNFFi",
+	"HiOu1Jgd/fe//i2kuArO7jLI6/TeeK2bCVu5QMNfWT+IUq2cnNr5CF9KEMZHSFOiToyzDxWUTXAmIF7D",
+	"ojcvK57cm+FwGEc5od61G27To2aZEJDfW3uwHS7jOzWNVwE0Bf6tQHMCD4hNEEbuqkLOCUYvlKXAcaJQ",
+	"rMefLXCexchtexIFYPJ+1bqKbtHN2kMX206wtk2IoCEE/QRUiTjsRj/lIDf5/CNM7arag1ZGvwDkLK2B",
+	"VqRUogITLi6QEqOFdgRAIJgDX8iZOnm8Yun6pm6hFgWoF9+uPfwqqzkh/DTEpDHiik5BSBvCWCPpzmZT",
+	"wEwSclSKnou16lgOc3a/L9OlcswQCp0cN+jo/95UoBnJiexg29s13ITg9mxKdlRP5nKoq6dXv3kT0sRY",
+	"iAfG0/XBw626y+xRWSF0hveBG8gDt7PlzRLrursrUfIojoIBizjKIb8DLmak6H7dvPdzQkZMC3OGGM0h",
+	"yTKchbwOVBhvvxTOau1B9z6YWQa3VWA9r0vWTv52oWcZbNvxIzM2cSmAdwuirNHLTWwQTe9ecW9uWxGn",
+	"GeZZkdcHEybeOmrFqv2uA7Zbubk6uL50VwQJYa++XvbohqhpUgrJ8gC1CZW/fRPFgeV6Rs3aLzRwplDj",
+	"s7gnxYgDFoyGv3ufvfFpp2hSV7NBn7SKsrgSvQ3YFBXH3pNoqy//Mzwcxqq4h4D5JpJkRO5Hn8vh8HVC",
+	"Uv1fsD8FJByk+dMFEjP2QBGjSR/jY4Mhca/zO1vMCRPX3JQY6KgUVqGI8NXQ7jqvgNnM4toK2LjDJlCt",
+	"EdFImJi/K5dExV2RPgZ6IHKmAu4JzFiWAhcIS2V4E44ypnkp1nktIgUytlLgNPvzJ6tevLtDsyzXXjot",
+	"cdjjFo1AaQE0Nb6A9SjMD+0T6+yY+9cEk0wHTU3I9raXiPcJJm8Rdh8t8lLvwxMeuSvGWG0cZHQbp19T",
+	"9EKUuWaFnjEjn7mdY76VsLVo4jLe6+W7NXirPtIyy0xQybi3dSQoZ3t338XNDiFdwDS3uc6NxkFpjQNG",
+	"w2cpqSiLgnEJaT8yWV7qjulPZkLXyJ47YC3Q7De1J1rnlrjGdvXTtbHuR5gTJ1R9bZXembbuOa01rOiJ",
+	"q00rt3TwXBxUOGg3b5KXHYxOzVdrMOqJYXCM+n3mWFJsKhC2XuV6VNwea/rokonrGm3EJt1NmbvFqHrr",
+	"tt2sfrF2M7YBoPepOkwWOC/65B2u9fjgTZl3BphJ3A2+dbdDT4xrMe86JlcHii1BwhQ0Mr2bABAqJC8T",
+	"aZVCtXpnPeb7OkD4cLDx0lYTcAuasFU7JqyYA6Y2qugDkNoOWl3ZRxllrK5RRVuQKKweq8BpTqi2tPg9",
+	"SOBqbwIPwINm0UerlXrpA8vMTb1D5GJfTuaEcLHB7d5An3WTreatVZaNDbyVtULovQapzE7RN3ZIlfmS",
+	"jsKlI50iboRemfEvm0pjgrPsDif3NV3YZdUvJQE5mrGSixHQNGhrrcrHXtwMX97eqAKy/311Mzx9fXty",
+	"fjM8/Y350zfRlvWFxFzufQd1Mfylze7qbsk3CRTCamW7zda6CTRq53Q37bgPd3TCWT7iFcOrmdcy2yDM",
+	"lR5EOEmgkJB69alKHAsm9G1BmUQYzZS6hJTI6FyRMVSp1R3pq2z6dlRqG3IXTPYpcOoOurUUNwH+aXUt",
+	"1CHCdJrBpghM4+8PQKazLhkQEzMxG/hpQeAM4LuhtIKmJkv5dKgdpav8SgEcCfyw3Thpx6j2x5KSE7m4",
+	"VnRzzp9wsOjy2ISxewKrAlkVv3Jj/JK4ICqYputPCZ2w8EnuOHsQOuv79sPVGbomU3pKKBIghT7UuLL2",
+	"GJmNz5At2eWslKCiK3NAJU2Bo/FADh5NkHc5/kxfqCXkqr735AJV/kKVlYJwUQDmQhUbY3TH0gV68f0P",
+	"l1fXV3/8+fosT2P0+tXJGdIpZKENmUSVKSAOosyk+EwTzPkCYSSk0m5orIzxsR44Nrb/GE2YqcP85QpJ",
+	"hiTHVGRYQmOj1ydnnzUGiVTMG13nmEvkIgPoUgmVIvLbD1cVuTiPXp4Nz4aurBYXJDqPXp8Nz15Hxo/Q",
+	"NBzgUs4GmUrNqZ8FMxxp6k0Io1epCnTpz4ZZQMjvWLrYWzlyLSu4rLOkuqPWi6FfDYd72/s9hOqgFbPp",
+	"KnPDFZbLLJMhIhQXRrGtOtcwXYM8vdSf63s3CruXcfRm+LINLH9OV6OtIJvgMpOdZ1QENTq/uVW/PYVZ",
+	"KTeSWH1vIPtNUz4tflj5BCz0Ppc+ibFApxCA/yeQ7yE6OK/oAhWND6WetKpVIm7ivUafiKgn1ZfGz09m",
+	"zVOaC9kedP+y6LO0RyGHBpY02pldVjp/cGfaGEQr/7wjQn7nBsW1Zpyb8KarIQNz70TL2yfiaL0mawVz",
+	"p8iGhX+rH+sXDlz0DSp84GxO1B2aEJ6URCI/e590GTzaIOhS46EMUOgaHIF2pk8c7qTymYT2Rp5OEfbl",
+	"7e5i2cME3LG7Zo0JWhpbDiv4nmP3K/1xJFwxfvQj4wkoE85shRSaEOPI4Am90EEacYFwmRIJ6Um0zqLO",
+	"qN6sOy79qONQHjWoO9Zj1/sYtpam+h26qBGPnxhReAAhkY7/7KZE4hYjpl4J+xQ1sWXkWstkhxm1/sen",
+	"KIqNJAxWAneS6Zf7A8KhP8QFGkCbJMfGZYJU96dpK+nVq/2BUa0aD4GS4TKFb4XeHKUkpd9KVGBh/EsN",
+	"maj0ynGQnICIkfXZdJU4SiHJCN2DljKIUShxXp2KIGm1RWBygQy0NiYEBsbCpdGC2mrwWOkQXm6ymw8g",
+	"L5Vu5ifruV15rxYg0QxIpKW+dt/t/tpYf/OcLlpHkg1sM1q7z/bWDDgw/fprx2fSdmtxtAObLptY7a1r",
+	"I9TM9PtjYCbTw9jOS5f6+79Y6dhY6dL3nh4RL5lDD1xzSZWr1htQ1B6pMPp2LOGrHMAcqDwVkgPOx2fo",
+	"B/VTnKOxbvo1mSpIx8g5hH+Ifb44dsniZfyZjlPIJB6jx8bXGKl9lrFbMmUUxuhR/1B/tb/dkdSfdPmr",
+	"+htLYWmCrevXpDmqTXIfjXwcxKxcb01aLpfbxaFB6y1BwcZrFGoqslOfal79FycSbPWB5gP0wtpxUzJX",
+	"/iAFcXKhzKspByHstgJhgQTwOfBToaDRxxFRXznRKb0NUtIqAgHGR9v5/jMdu9xheJjeRsRIcfsfvEQ0",
+	"xAD9zHQDmA554zmkFzZLifBnanaA1Cxm5PvDL39Cf//r3/y5fUxn4KFYDh7dUUwupJYoPUdK1Y5DAqgL",
+	"Xv45xW+91men2+moxPGtuHcejWSIg+459M+RYIFcpY3iOcfLTir3JJSbmbM1ClmpLjgcFz5r0DK8fqXu",
+	"on2DRoQxuNSqwqv7Ss8kSoHakCOy9a6Vkl25prWE8gHMv6qEKlBsyckp6MCoUfQXiEhELGyQoozcA3J2",
+	"YMWJ7iiMaaUrvC084TvH//HDE/4oLeEJj47nD0JUif1OFUoI0+GBTL+EvpxpqZsAe1Nz8Ih1keRyg7vJ",
+	"qOQsOzBtdwrsBjSaOd5GheYbZ3ApbF66NJWOxhEP5Gd+Lc6rZFqOxME07ztsKFbQ3/8VrDi2C+ydezPr",
+	"sJfVv9uSC+Se71rFeSXTH8ybIDGi7EEF8LHUF6xrc0qRbnHozJ1k3l6Hcq1t1KO7s47K/L9uWO/G6JGV",
+	"K9A66wISRlP0Qg9DY/d1fNKZWrlp1N6cvX3vBh1MlcDXItN5fJvi17fMlxL4YnXNrFoXPaG6N2IJudDF",
+	"gqrCf3WPre2g81tRr+diwwu5TtbVQp5DXuqOEvyV5GVeaTCxPwNFqftNhFfp3/GtDD1ha/7bL9wl/e0Z",
+	"7Kmy4xZSXcdOs8W6khS+6l4QZDpwEYeEFKSXa+xOdJaIeau4/PC1YFz+6Np8j0i9Wah7aLXL609Pry8x",
+	"6FZXUAo4RQ6JKkyh1++J/AEHyRftts9H9fnw+upwpk+fSiiDhhFZe8hw64MYOf7qOnqGw+Gwm6TrbQ5R",
+	"MVU/5JcSSkg7NCDYgV3U0X/qoQhPMaHPasm7DpBNsTQ15ICK5NmiSpU2mSOyyXf27g5ZjOMfqU4ZiEAh",
+	"zpO19EfQT3L4uhlb2WPewNBNVeLCB6DvIGG5umJLqa5ZWxHdneEDCZ9QMuOAjP//KZOx+/a1xxDauNDn",
+	"tVxh0MMMS/d4us+AEVlPef0aFWw/M6RfXfEZksOVq9UTOAY5FdmqJ3A4yJJTgbAHNNb5RIGoSTAGhMs/",
+	"WtxetGaG/FrVth1eNg6G+M2jH775k3qDEa2eNd7HhUz0U0On97DY7Pn6562OpXDZQdzJV/PQb/XW9LJd",
+	"TCOFilgLt1L/ppHHPLb19FvIgIsULMZl01ENW32owyGESnwPrir9JNpS6rw6/5OI9+yGuns8oPLSxO/W",
+	"3haOuzwyvZv1vb/a5tp7cO31zfsrB76HhelCnJRZpn7pYgz72lu2UN2pckYEcstFG/TA4PEeFq4YOIUM",
+	"TOVWwzRh93vgq3DixADQPxO8rSXRQL2fVjH7lOmWeKEZcxwqswJxj9dgOwS4zLLd4ltm7FMZ/wMwFcMy",
+	"/QFJAkK4EL5tzt6uGd+mqT3gcevEZ3mDduv7yAFN/HK4TRX3eae15VXlzk+r7l+hh4Slu4hUH5Su8/wf",
+	"lQJW1zhWLU26+XfzS5xB+eokXm/TdA+3yk9EF3UUwAWjVrwuKtCjKUhlpjNqHv1C7uz2VFsvG6sxBo/2",
+	"7eEtN03O5vBEUQ1fM6unj3f//+J1vHdyNt+RMst4U1TsuPHyD6Ucd9Zd+1FW+2yTN0rpeVvlC/O0Ynv0",
+	"yr69eO3frzz4Lbv5Jdzay5AHJpH9P7A1KaQ/uKQdt4+WHjrEqvZVDoR7rncf7CIqr7K1BWv8y23HGK3x",
+	"wIWQZt8I8kP2ruf3g5r9i1EdK4cToE3U0PWxOycynq+orf7oTuVdrJtbRR5TrG6IWvIsOo8GuCDR8nb5",
+	"fwMA",
 }
 
 // decodeSpec returns the embedded OpenAPI spec as raw JSON bytes,

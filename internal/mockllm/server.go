@@ -100,6 +100,10 @@ func (s *Server) messages(w http.ResponseWriter, r *http.Request) {
 	switch {
 	case scenario == Refusal:
 		stop = "refusal"
+	case strings.Contains(system, "prompt: plan_revision"):
+		reply = planRevisionReply(first, scenario, retry)
+	case strings.Contains(system, "prompt: content_revision"):
+		reply = contentRevisionReply(first, scenario, retry)
 	case strings.Contains(system, "prompt: plan_extraction"):
 		reply = planReply(first, scenario, retry)
 	case strings.Contains(system, "prompt: content_generation"):

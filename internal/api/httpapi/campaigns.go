@@ -124,7 +124,7 @@ func (s *Server) UpdatePiece(ctx context.Context, req api.UpdatePieceRequestObje
 		return nil, err
 	}
 	k := campaign.Key{Channel: string(req.Channel), Language: req.Language, Variant: req.Variant}
-	c, err := s.campaigns.UpdatePiece(ctx, t, a, req.CampaignId, k, req.Body.Fields, req.Body.Version)
+	c, err := s.campaigns.UpdatePiece(ctx, t, a, req.CampaignId, k, req.Body.Fields, req.Body.Version, req.Body.FromRevision != nil && *req.Body.FromRevision)
 	if err != nil {
 		return nil, err
 	}
@@ -377,4 +377,85 @@ func toSettings(st settings.Settings) api.Settings {
 		out.QuietHoursStart, out.QuietHoursEnd = &qs, &qe
 	}
 	return out
+}
+
+// RevisePlan proposes a plan change from an instruction.
+func (s *Server) RevisePlan(ctx context.Context, req api.RevisePlanRequestObject) (api.RevisePlanResponseObject, error) {
+	t, a, err := actorFrom(ctx)
+	if err != nil {
+		return nil, err
+	}
+	rev, failure, err := s.campaigns.ProposePlanRevision(ctx, t, a, req.CampaignId, req.Body.Instruction, s.scenario(req.Params.XMockScenario))
+	if err != nil {
+		return nil, err
+	}
+	if failure != nil {
+		attempts := failure.Attempts
+		return api.RevisePlan422JSONResponse{Code: failureCode(failure.Err), Problems: toProblems(failure.Problems), Attempts: &attempts}, nil
+	}
+	raw, err := json.Marshal(rev.Plan)
+	if err != nil {
+		return nil, err
+	}
+	var p api.Plan
+	if err := json.Unmarshal(raw, &p); err != nil {
+		return nil, err
+	}
+	return api.RevisePlan200JSONResponse{Plan: p, Changes: rev.Changes, Attempts: rev.Attempts}, nil
+}
+
+type reviseStream struct{ generateStream }
+
+func (r reviseStream) VisitReviseContentResponse(w http.ResponseWriter) error {
+	return r.VisitGenerateContentResponse(w)
+}
+
+// ReviseContent streams content proposals for an instruction.
+func (s *Server) ReviseContent(ctx context.Context, req api.ReviseContentRequestObject) (api.ReviseContentResponseObject, error) {
+	t, a, err := actorFrom(ctx)
+	if err != nil {
+		return nil, err
+	}
+	var only []campaign.Only
+	if req.Body.Only != nil {
+		for _, o := range *req.Body.Only {
+			only = append(only, campaign.Only{Language: o.Language, Variant: o.Variant})
+		}
+	}
+	scenario := s.scenario(req.Params.XMockScenario)
+	return reviseStream{generateStream{run: func(emit func(string, any)) error {
+		err := s.campaigns.ReviseContent(ctx, t, a, req.CampaignId, only, req.Body.Instruction, scenario, func(e campaign.Event, p *campaign.Proposal) {
+			switch e.Kind {
+			case "piece_started":
+				emit("piece_started", map[string]any{"language": e.Language, "variant": e.Variant})
+			case "delta":
+				emit("delta", map[string]any{"language": e.Language, "variant": e.Variant, "text": e.Text})
+			case "proposal":
+				pieces := make([]api.Piece, 0, len(p.Pieces))
+				for _, cp := range p.Pieces {
+					pieces = append(pieces, s.toPiece(campaign.Piece{
+						Key: campaign.Key{Channel: cp.Channel, Language: p.Language, Variant: p.Variant}, Fields: cp.Fields,
+						Status: statusOf(cp.Problems), Source: campaign.FromLLM, Problems: cp.Problems,
+					}))
+				}
+				body := map[string]any{"language": p.Language, "variant": p.Variant, "pieces": pieces}
+				if p.Err != nil && len(p.Pieces) == 0 {
+					body["code"] = failureCode(p.Err)
+				}
+				emit("proposal", body)
+			}
+		})
+		if err != nil {
+			return err
+		}
+		emit("done", map[string]any{})
+		return nil
+	}}}, nil
+}
+
+func statusOf(problems []composer.Problem) campaign.PieceStatus {
+	if len(problems) > 0 {
+		return campaign.Invalid
+	}
+	return campaign.Valid
 }
