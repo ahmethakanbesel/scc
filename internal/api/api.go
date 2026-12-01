@@ -15,6 +15,7 @@ import (
 	"github.com/ahmethakanbesel/smart-campaign-composer/internal/api/llm/anthropic"
 	"github.com/ahmethakanbesel/smart-campaign-composer/internal/api/llm/guard"
 	"github.com/ahmethakanbesel/smart-campaign-composer/internal/api/llm/recorder"
+	"github.com/ahmethakanbesel/smart-campaign-composer/internal/api/members"
 	"github.com/ahmethakanbesel/smart-campaign-composer/internal/api/pgstore"
 	"github.com/ahmethakanbesel/smart-campaign-composer/internal/api/segclient"
 	"github.com/ahmethakanbesel/smart-campaign-composer/internal/api/senderclient"
@@ -78,7 +79,7 @@ func New(ctx context.Context, cfg *Config, env run.Env) ([]run.Component, error)
 	authSvc := auth.NewService(pgstore.NewAuthStore(db), cfg.SessionTTL, now)
 	keys := ingestkeys.NewService(pgstore.NewIngestKeyStore(db), now)
 	idem := httpapi.NewIdempotency(pgstore.NewIdempotencyStore(db), cfg.IdempotencyTTL, now, env.Log, env.Registry)
-	srv := httpapi.New(authSvc, campaigns, settings.NewService(settingsStore), seg, sender, keys, idem, audit, httpapi.Options{
+	srv := httpapi.New(authSvc, campaigns, settings.NewService(settingsStore), seg, sender, keys, members.NewService(pgstore.NewMemberStore(db)), idem, audit, httpapi.Options{
 		CookieSecure: cfg.CookieSecure, AllowScenario: env.Stage != config.Prod,
 	}, env.Log)
 

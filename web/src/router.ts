@@ -10,6 +10,7 @@ export const router = createRouter({
     { path: '/t/:tenant/campaigns/:id', name: 'campaign', component: () => import('./pages/CampaignPage.vue') },
     { path: '/t/:tenant/campaigns/:id/live', name: 'live', component: () => import('./pages/LivePage.vue') },
     { path: '/t/:tenant/settings', name: 'settings', component: () => import('./pages/SettingsPage.vue') },
+    { path: '/t/:tenant/members', name: 'members', component: () => import('./pages/MembersPage.vue') },
     { path: '/:pathMatch(.*)*', name: 'home', component: () => import('./pages/LoginPage.vue') },
   ],
 })

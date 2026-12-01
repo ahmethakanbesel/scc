@@ -10,7 +10,8 @@
     "tenant": "Brand",
     "new_campaign": "New campaign",
     "logout": "Sign out",
-    "language": "Interface language"
+    "language": "Interface language",
+    "members": "Users & roles"
   },
   "role": {
     "admin": "Admin",
@@ -46,7 +47,11 @@
     "breaker_store_unavailable": "Breaker settings are unavailable.",
     "preview_busy": "Too many previews are running. Try again.",
     "too_large": "Too large.",
-    "llm_unavailable": "The AI provider is not answering right now. Try again in a minute, or write the content by hand."
+    "llm_unavailable": "The AI provider is not answering right now. Try again in a minute, or write the content by hand.",
+    "last_admin": "Each brand needs at least one admin.",
+    "own_admin_rights": "You can't remove yourself or your own admin rights.",
+    "already_member": "This person already has access.",
+    "member_invalid": "Check the email, name, role and channels."
   },
   "campaigns": {
     "title": "Campaigns",
@@ -343,5 +348,16 @@
     "revoke": "Revoke",
     "name_placeholder": "For example: website events",
     "create": "Create key"
+  },
+  "members": {
+    "title": "Users & roles",
+    "person": "Person",
+    "role": "Role",
+    "channels": "Channels",
+    "remove": "Remove",
+    "add": "Add a person",
+    "name": "Name",
+    "saved": "Access updated.",
+    "password_once": "{email} is new: give them this one-time password. It won't be shown again."
   }
 }

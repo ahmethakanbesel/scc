@@ -469,6 +469,91 @@ paths:
               schema: { $ref: "#/components/schemas/Breaker" }
         default: { $ref: "#/components/responses/Error" }
 
+  /t/{tenant}/members:
+    get:
+      operationId: listMembers
+      summary: People with access to the tenant (admins)
+      parameters: [{ $ref: "#/components/parameters/Tenant" }]
+      responses:
+        "200":
+          description: Members
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [members]
+                properties:
+                  members:
+                    type: array
+                    items: { $ref: "#/components/schemas/Member" }
+        default: { $ref: "#/components/responses/Error" }
+    post:
+      operationId: addMember
+      summary: Give a person access; a new user gets a one-time password shown in this response
+      parameters: [{ $ref: "#/components/parameters/Tenant" }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [email, name, role, channels]
+              additionalProperties: false
+              properties:
+                email: { type: string, maxLength: 254 }
+                name: { type: string, minLength: 1, maxLength: 100 }
+                role: { $ref: "#/components/schemas/Role" }
+                channels:
+                  type: array
+                  items: { $ref: "#/components/schemas/Channel" }
+      responses:
+        "201":
+          description: Added
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [member]
+                properties:
+                  member: { $ref: "#/components/schemas/Member" }
+                  password: { type: string, description: Only for a new user; shown once }
+        default: { $ref: "#/components/responses/Error" }
+
+  /t/{tenant}/members/{user_id}:
+    put:
+      operationId: updateMember
+      parameters:
+        - $ref: "#/components/parameters/Tenant"
+        - { name: user_id, in: path, required: true, schema: { type: string, format: uuid } }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [role, channels]
+              additionalProperties: false
+              properties:
+                role: { $ref: "#/components/schemas/Role" }
+                channels:
+                  type: array
+                  items: { $ref: "#/components/schemas/Channel" }
+      responses:
+        "200":
+          description: Updated
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Member" }
+        default: { $ref: "#/components/responses/Error" }
+    delete:
+      operationId: removeMember
+      parameters:
+        - $ref: "#/components/parameters/Tenant"
+        - { name: user_id, in: path, required: true, schema: { type: string, format: uuid } }
+      responses:
+        "204": { description: Removed }
+        default: { $ref: "#/components/responses/Error" }
+
   /t/{tenant}/ingest-keys:
     get:
       operationId: listIngestKeys
@@ -912,6 +997,18 @@ components:
         state: { type: string, enum: [closed, open, half_open] }
         mode: { type: string, enum: [auto, open, closed] }
         open_until: { type: string, format: date-time }
+
+    Member:
+      type: object
+      required: [user_id, email, name, role, channels]
+      properties:
+        user_id: { type: string, format: uuid }
+        email: { type: string }
+        name: { type: string }
+        role: { $ref: "#/components/schemas/Role" }
+        channels:
+          type: array
+          items: { $ref: "#/components/schemas/Channel" }
 
     IngestKey:
       type: object

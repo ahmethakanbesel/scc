@@ -10,7 +10,8 @@
     "tenant": "Marka",
     "new_campaign": "Yeni kampanya",
     "logout": "Çıkış yap",
-    "language": "Arayüz dili"
+    "language": "Arayüz dili",
+    "members": "Kullanıcılar ve roller"
   },
   "role": {
     "admin": "Yönetici",
@@ -46,7 +47,11 @@
     "breaker_store_unavailable": "Devre kesici ayarlarına ulaşılamıyor.",
     "preview_busy": "Aynı anda çok fazla önizleme var. Tekrar dene.",
     "too_large": "Çok büyük.",
-    "llm_unavailable": "Yapay zekâ sağlayıcısı şu anda cevap vermiyor. Bir dakika sonra tekrar dene ya da içeriği elle yaz."
+    "llm_unavailable": "Yapay zekâ sağlayıcısı şu anda cevap vermiyor. Bir dakika sonra tekrar dene ya da içeriği elle yaz.",
+    "last_admin": "Her markada en az bir yönetici olmalı.",
+    "own_admin_rights": "Kendini ya da kendi yönetici yetkini kaldıramazsın.",
+    "already_member": "Bu kişinin zaten erişimi var.",
+    "member_invalid": "E-postayı, adı, rolü ve kanalları kontrol et."
   },
   "campaigns": {
     "title": "Kampanyalar",
@@ -343,5 +348,16 @@
     "revoke": "İptal et",
     "name_placeholder": "Örneğin: web sitesi olayları",
     "create": "Anahtar oluştur"
+  },
+  "members": {
+    "title": "Kullanıcılar ve roller",
+    "person": "Kişi",
+    "role": "Rol",
+    "channels": "Kanallar",
+    "remove": "Kaldır",
+    "add": "Kişi ekle",
+    "name": "Ad",
+    "saved": "Erişim güncellendi.",
+    "password_once": "{email} yeni bir kullanıcı: bu tek kullanımlık şifreyi ilet. Bir daha gösterilmeyecek."
   }
 }

@@ -245,6 +245,14 @@ export type Breaker = {
     open_until?: string;
 };
 
+export type Member = {
+    user_id: string;
+    email: string;
+    name: string;
+    role: Role;
+    channels: Array<Channel>;
+};
+
 export type IngestKey = {
     id: string;
     name: string;
@@ -1065,6 +1073,144 @@ export type SetBreakerResponses = {
 };
 
 export type SetBreakerResponse = SetBreakerResponses[keyof SetBreakerResponses];
+
+export type ListMembersData = {
+    body?: never;
+    path: {
+        /**
+         * Tenant slug
+         */
+        tenant: string;
+    };
+    query?: never;
+    url: '/t/{tenant}/members';
+};
+
+export type ListMembersErrors = {
+    /**
+     * Error
+     */
+    default: Error;
+};
+
+export type ListMembersError = ListMembersErrors[keyof ListMembersErrors];
+
+export type ListMembersResponses = {
+    /**
+     * Members
+     */
+    200: {
+        members: Array<Member>;
+    };
+};
+
+export type ListMembersResponse = ListMembersResponses[keyof ListMembersResponses];
+
+export type AddMemberData = {
+    body: {
+        email: string;
+        name: string;
+        role: Role;
+        channels: Array<Channel>;
+    };
+    path: {
+        /**
+         * Tenant slug
+         */
+        tenant: string;
+    };
+    query?: never;
+    url: '/t/{tenant}/members';
+};
+
+export type AddMemberErrors = {
+    /**
+     * Error
+     */
+    default: Error;
+};
+
+export type AddMemberError = AddMemberErrors[keyof AddMemberErrors];
+
+export type AddMemberResponses = {
+    /**
+     * Added
+     */
+    201: {
+        member: Member;
+        /**
+         * Only for a new user; shown once
+         */
+        password?: string;
+    };
+};
+
+export type AddMemberResponse = AddMemberResponses[keyof AddMemberResponses];
+
+export type RemoveMemberData = {
+    body?: never;
+    path: {
+        /**
+         * Tenant slug
+         */
+        tenant: string;
+        user_id: string;
+    };
+    query?: never;
+    url: '/t/{tenant}/members/{user_id}';
+};
+
+export type RemoveMemberErrors = {
+    /**
+     * Error
+     */
+    default: Error;
+};
+
+export type RemoveMemberError = RemoveMemberErrors[keyof RemoveMemberErrors];
+
+export type RemoveMemberResponses = {
+    /**
+     * Removed
+     */
+    204: void;
+};
+
+export type RemoveMemberResponse = RemoveMemberResponses[keyof RemoveMemberResponses];
+
+export type UpdateMemberData = {
+    body: {
+        role: Role;
+        channels: Array<Channel>;
+    };
+    path: {
+        /**
+         * Tenant slug
+         */
+        tenant: string;
+        user_id: string;
+    };
+    query?: never;
+    url: '/t/{tenant}/members/{user_id}';
+};
+
+export type UpdateMemberErrors = {
+    /**
+     * Error
+     */
+    default: Error;
+};
+
+export type UpdateMemberError = UpdateMemberErrors[keyof UpdateMemberErrors];
+
+export type UpdateMemberResponses = {
+    /**
+     * Updated
+     */
+    200: Member;
+};
+
+export type UpdateMemberResponse = UpdateMemberResponses[keyof UpdateMemberResponses];
 
 export type ListIngestKeysData = {
     body?: never;

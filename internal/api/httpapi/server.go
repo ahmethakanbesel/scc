@@ -16,6 +16,7 @@ import (
 	"github.com/ahmethakanbesel/smart-campaign-composer/internal/api/campaign"
 	"github.com/ahmethakanbesel/smart-campaign-composer/internal/api/composer"
 	"github.com/ahmethakanbesel/smart-campaign-composer/internal/api/ingestkeys"
+	"github.com/ahmethakanbesel/smart-campaign-composer/internal/api/members"
 	"github.com/ahmethakanbesel/smart-campaign-composer/internal/api/segclient"
 	"github.com/ahmethakanbesel/smart-campaign-composer/internal/api/senderclient"
 	"github.com/ahmethakanbesel/smart-campaign-composer/internal/api/settings"
@@ -49,6 +50,7 @@ type Server struct {
 	seg       Segmentation
 	sender    Sender
 	keys      *ingestkeys.Service
+	members   *members.Service
 	idem      *Idempotency
 	audit     campaign.Auditor
 	opts      Options
@@ -56,8 +58,8 @@ type Server struct {
 }
 
 // New returns the server.
-func New(a *auth.Service, c *campaign.Service, s *settings.Service, seg Segmentation, sender Sender, keys *ingestkeys.Service, idem *Idempotency, audit campaign.Auditor, opts Options, log *slog.Logger) *Server {
-	return &Server{auth: a, campaigns: c, settings: s, seg: seg, sender: sender, keys: keys, idem: idem, audit: audit, opts: opts, log: log}
+func New(a *auth.Service, c *campaign.Service, s *settings.Service, seg Segmentation, sender Sender, keys *ingestkeys.Service, mem *members.Service, idem *Idempotency, audit campaign.Auditor, opts Options, log *slog.Logger) *Server {
+	return &Server{auth: a, campaigns: c, settings: s, seg: seg, sender: sender, keys: keys, members: mem, idem: idem, audit: audit, opts: opts, log: log}
 }
 
 // Handler returns the HTTP handler.
@@ -87,10 +89,18 @@ func (s *Server) writeError(w http.ResponseWriter, r *http.Request, err error) {
 	switch {
 	case errors.Is(err, auth.ErrNoSession):
 		httpx.WriteError(w, http.StatusUnauthorized, "unauthenticated", nil)
-	case errors.Is(err, campaign.ErrNotAllowed), errors.Is(err, settings.ErrNotAllowed), errors.Is(err, ingestkeys.ErrNotAllowed):
+	case errors.Is(err, campaign.ErrNotAllowed), errors.Is(err, settings.ErrNotAllowed), errors.Is(err, ingestkeys.ErrNotAllowed), errors.Is(err, members.ErrNotAllowed):
 		httpx.WriteError(w, http.StatusForbidden, "forbidden", nil)
-	case errors.Is(err, campaign.ErrNotFound), errors.Is(err, campaign.ErrUnknownPiece), errors.Is(err, ingestkeys.ErrNotFound):
+	case errors.Is(err, campaign.ErrNotFound), errors.Is(err, campaign.ErrUnknownPiece), errors.Is(err, ingestkeys.ErrNotFound), errors.Is(err, members.ErrNotFound):
 		httpx.WriteError(w, http.StatusNotFound, "not_found", nil)
+	case errors.Is(err, members.ErrLastAdmin):
+		httpx.WriteError(w, http.StatusConflict, "last_admin", nil)
+	case errors.Is(err, members.ErrSelf):
+		httpx.WriteError(w, http.StatusConflict, "own_admin_rights", nil)
+	case errors.Is(err, members.ErrExists):
+		httpx.WriteError(w, http.StatusConflict, "already_member", nil)
+	case errors.Is(err, members.ErrInvalid):
+		httpx.WriteError(w, http.StatusUnprocessableEntity, "member_invalid", nil)
 	case errors.Is(err, campaign.ErrVersion), errors.Is(err, settings.ErrVersion):
 		httpx.WriteError(w, http.StatusConflict, "version_conflict", nil)
 	case errors.Is(err, campaign.ErrNoPlan):

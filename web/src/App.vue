@@ -17,6 +17,7 @@ const items = computed<NavigationMenuItem[]>(() =>
     ? [
         { label: t('nav.campaigns'), icon: 'i-lucide-megaphone', to: `/t/${tenant.value}/campaigns`, active: route.path.includes('/campaigns') },
         { label: t('nav.settings'), icon: 'i-lucide-sliders-horizontal', to: `/t/${tenant.value}/settings` },
+        ...(can(tenant.value, 'admin') ? [{ label: t('nav.members'), icon: 'i-lucide-users', to: `/t/${tenant.value}/members` }] : []),
       ]
     : [],
 )
