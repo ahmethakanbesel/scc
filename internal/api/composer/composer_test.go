@@ -267,3 +267,43 @@ func TestGenerateContentRetriesTooLongSMS(t *testing.T) {
 		t.Errorf("retry = %q, model = %s", llm.calls[1].Messages[2].Text, llm.calls[1].Model)
 	}
 }
+
+// The plan prompt lists which totals take "within", so a brief such as "spent 250 or more in the last
+// month" can be expressed instead of falling back to the all-time total.
+func TestPlanPromptNamesWindowedFields(t *testing.T) {
+	cat := testCatalog()
+	cat.Fields = append(cat.Fields,
+		composer.Field{Name: "total_spent", Type: "number", Operators: []string{"gte"}, Description: "amount spent", Windowed: true},
+		composer.Field{Name: "city", Type: "enum", Operators: []string{"eq"}, Values: []string{"Bursa"}, Description: "city"},
+	)
+	llm := &scriptedLLM{replies: []composer.Response{reply(validPlan)}}
+	c, err := composer.New(llm, acceptRules{}, cat, composer.Config{PlanModel: "m", ContentModel: "m", MaxTokens: 4000, MaxRetries: 2, MaxVariants: 10})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := c.ExtractPlan(context.Background(), planInput()); err != nil {
+		t.Fatal(err)
+	}
+	lines := map[string]string{}
+	for _, l := range strings.Split(llm.calls[0].System, "\n") {
+		for _, f := range []string{"total_spent", "city"} {
+			if strings.HasPrefix(l, "- `"+f+"`") {
+				lines[f] = l
+			}
+		}
+	}
+	tests := []struct {
+		field  string
+		window bool
+	}{
+		{field: "total_spent", window: true},
+		{field: "city", window: false},
+	}
+	for _, tt := range tests {
+		t.Run(tt.field, func(t *testing.T) {
+			if got := strings.Contains(lines[tt.field], `"within"`); got != tt.window {
+				t.Errorf("catalog line %q mentions within = %v, want %v", lines[tt.field], got, tt.window)
+			}
+		})
+	}
+}

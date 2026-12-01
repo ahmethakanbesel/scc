@@ -484,7 +484,7 @@ components:
 
     CatalogField:
       type: object
-      required: [name, type, operators, description]
+      required: [name, type, operators, description, windowed]
       properties:
         name: { type: string }
         type: { type: string, enum: [enum, number, timestamp, bool] }
@@ -495,6 +495,9 @@ components:
           type: array
           items: { type: string }
         description: { type: string }
+        windowed:
+          type: boolean
+          description: A total that a condition can limit to a recent window with `within`.
 
     CatalogVariable:
       type: object

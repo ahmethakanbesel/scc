@@ -21,8 +21,8 @@ The catalog in `internal/segmentation/catalog` is the single source of truth. It
 | `city` | enum | `eq`, `neq`, `in`, `not_in` | Fixed list of values |
 | `language` | enum | `eq`, `in` | Enabled languages |
 | `loyalty_tier` | enum | `eq`, `neq`, `in`, `not_in` | |
-| `total_orders` | number | `eq`, `gt`, `gte`, `lt`, `lte`, `between` | |
-| `total_spent` | number | `gt`, `gte`, `lt`, `lte`, `between` | |
+| `total_orders` | number | `eq`, `gt`, `gte`, `lt`, `lte`, `between` | Optional `within` window |
+| `total_spent` | number | `gt`, `gte`, `lt`, `lte`, `between` | In TRY; optional `within` window |
 | `last_cart_add_at` | timestamp | `within_last`, `not_within_last`, `is_null`, `is_not_null` | Relative windows only |
 | `last_purchase_at` | timestamp | `within_last`, `not_within_last`, `is_null`, `is_not_null` | |
 | `signup_at` | timestamp | `within_last`, `not_within_last` | |
@@ -71,6 +71,12 @@ attached to a placeholder (see [llm.md](llm.md#turkish-case-suffixes)).
   `not_within_last` includes customers who never did it ("no purchase in the last 30 days" includes
   customers who never bought).
 - `between` takes `{min, max}`, both inclusive; `in` and `not_in` take a list.
+- The totals `total_orders` and `total_spent` take an optional `within: {amount, unit}` that counts
+  only purchases in that recent window. Without it they count every purchase. "Spent 250 or more in
+  the last month":
+  `{ "field": "total_spent", "operator": "gte", "value": 250, "within": { "amount": 1, "unit": "month" } }`.
+  A customer with no purchase in the window has a total of 0, so "spent less than 100 in the last
+  week" includes customers who bought nothing. `within` on any other field is `within_not_allowed`.
 - Limits (configurable): depth ≤ `RULE_MAX_DEPTH` (3), conditions ≤ `RULE_MAX_CONDITIONS` (20),
   values in `in` ≤ `RULE_MAX_IN_VALUES` (100), `amount` between 1 and 365.
 
@@ -99,10 +105,10 @@ storage detail. It walks the checked rule (`rule.Walk`) and produces SQL text pl
 - Values are always ClickHouse query parameters (`{p0:String}`), sent separately from the SQL text.
 - `now()` is never used; `{as_of:DateTime64}` is a parameter, so a snapshot can be reproduced and tests
   are deterministic.
-- Rule queries read the **parameterized view** `customer_features_v(tenant = {tenant:UUID})`. The
-  tenant comes from the request context, never from the rule; the view filters every table it reads
-  by it, and a query without the parameter doesn't run. The rule format has no way to name
-  `tenant_id`.
+- Rule queries read the **parameterized views** `customer_features_v(tenant = {tenant:UUID})` and, for
+  totals with `within`, `purchases_v(tenant = {tenant:UUID})`. The tenant comes from the request
+  context, never from the rule; the views filter every table they read by it, and a query without the
+  parameter doesn't run. The rule format has no way to name `tenant_id`.
 
 The example rule above becomes:
 
@@ -115,6 +121,19 @@ WHERE (city = {p0:String}
   AND last_cart_add_at >= {as_of:DateTime64(3, 'UTC')} - toIntervalDay({p1:UInt16})
   AND cart_open = {p2:Bool})
 ```
+
+A total with `within` becomes a subquery over the tenant's purchases. "Spent 250 or more in the last
+month":
+
+```sql
+customer_id IN (SELECT customer_id FROM purchases_v(tenant = {tenant:UUID})
+                WHERE occurred_at >= {as_of:DateTime64(3, 'UTC')} - toIntervalMonth({p1:UInt16})
+                GROUP BY customer_id HAVING sum(amount) >= {p0:Float64})
+```
+
+When a total of 0 satisfies the comparison (`lt`, `lte`, `eq 0`, …), customers with no purchase in
+the window have no row in the subquery, so the condition is written as `customer_id NOT IN (… HAVING
+NOT (…))` instead.
 
 Freezing a segment uses the same `WHERE` clause. The bitmap holds every matching customer; consent
 and contact are read again for each page, so the sender can record why a member was skipped

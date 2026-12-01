@@ -30,11 +30,13 @@ type Group struct {
 	Items []Node
 }
 
-// Condition compares one field with a value.
+// Condition compares one field with a value. Within, set only on windowed fields, limits a total to a
+// recent window ("spent in the last month").
 type Condition struct {
 	Field    catalog.Field
 	Operator catalog.Operator
 	Value    Value
+	Within   *Window
 }
 
 func (Group) node()     {}
@@ -115,6 +117,9 @@ func encodeGroup(g Group) map[string]any {
 
 func encodeCondition(c Condition) map[string]any {
 	m := map[string]any{"field": c.Field.Name, "operator": c.Operator}
+	if c.Within != nil {
+		m["within"] = *c.Within
+	}
 	if c.Operator.TakesNoValue() {
 		return m
 	}

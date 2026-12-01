@@ -34,6 +34,7 @@ func TestCompileGolden(t *testing.T) {
 	}{
 		{name: "example", rule: `{"op":"and","conditions":[{"field":"city","operator":"eq","value":"İstanbul"},{"field":"last_cart_add_at","operator":"within_last","value":{"amount":30,"unit":"day"}},{"field":"cart_open","operator":"eq","value":true}]}`},
 		{name: "or_not_in", rule: `{"op":"or","conditions":[{"field":"city","operator":"not_in","value":["Ankara","İzmir"]},{"op":"not","conditions":[{"field":"loyalty_tier","operator":"in","value":["gold","platinum"]}]}]}`},
+		{name: "windowed_totals", rule: `{"op":"and","conditions":[{"field":"total_spent","operator":"gte","value":250,"within":{"amount":1,"unit":"month"}},{"field":"total_orders","operator":"lt","value":3,"within":{"amount":30,"unit":"day"}}]}`},
 		{name: "numbers_and_nulls", rule: `{"op":"and","conditions":[{"field":"total_orders","operator":"gte","value":3},{"field":"total_spent","operator":"between","value":{"min":100,"max":2500.5}},{"field":"last_purchase_at","operator":"is_not_null"},{"field":"signup_at","operator":"not_within_last","value":{"amount":2,"unit":"month"}}]}`},
 	}
 	for _, tt := range tests {
@@ -75,6 +76,35 @@ func TestEveryFieldCompiles(t *testing.T) {
 		if _, ok := columns[f.Name]; !ok {
 			t.Errorf("catalog field %q has no column", f.Name)
 		}
+		if _, ok := windowed[f.Name]; f.Windowed && !ok {
+			t.Errorf("windowed catalog field %q has no aggregate", f.Name)
+		}
+	}
+}
+
+// A total of 0 (no purchase in the window) must match exactly when the comparison holds for 0, or
+// customers who bought nothing would be wrongly left in or out.
+func TestWindowedZero(t *testing.T) {
+	tests := []struct {
+		name  string
+		cond  string
+		notIn bool
+	}{
+		{name: "at least 250 excludes non-buyers", cond: `"operator":"gte","value":250`, notIn: false},
+		{name: "at least 0 includes non-buyers", cond: `"operator":"gte","value":0`, notIn: true},
+		{name: "more than 0 excludes non-buyers", cond: `"operator":"gt","value":0`, notIn: false},
+		{name: "less than 100 includes non-buyers", cond: `"operator":"lt","value":100`, notIn: true},
+		{name: "at most 100 includes non-buyers", cond: `"operator":"lte","value":100`, notIn: true},
+		{name: "between 0 and 100 includes non-buyers", cond: `"operator":"between","value":{"min":0,"max":100}`, notIn: true},
+		{name: "between 50 and 100 excludes non-buyers", cond: `"operator":"between","value":{"min":50,"max":100}`, notIn: false},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			c := compile(mustRule(t, `{"op":"and","conditions":[{"field":"total_spent",`+tt.cond+`,"within":{"amount":7,"unit":"day"}}]}`))
+			if got := strings.Contains(c.where, "NOT IN"); got != tt.notIn {
+				t.Errorf("NOT IN = %v, want %v: %s", got, tt.notIn, c.where)
+			}
+		})
 	}
 }
 

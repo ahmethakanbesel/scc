@@ -219,6 +219,9 @@ func catalogText(cat Catalog) string {
 		if len(f.Values) > 0 {
 			fmt.Fprintf(&b, " Values: %s.", strings.Join(f.Values, ", "))
 		}
+		if f.Windowed {
+			b.WriteString(` Add "within": {"amount", "unit"} to count only purchases in that recent window.`)
+		}
 		b.WriteString("\n")
 	}
 	return strings.TrimRight(b.String(), "\n")

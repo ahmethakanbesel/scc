@@ -354,6 +354,7 @@ lists the global tables explicitly; any other table without row-level security f
 | `events` | ReplacingMergeTree (by `event_id`) | `cart_add`, `purchase`, …; batches inserted with an `insert_deduplication_token` |
 | `purchases` | ReplacingMergeTree, `ORDER BY (tenant_id, customer_id, event_id)` | One row per purchase event; `total_orders` and `total_spent` are read from it with `FINAL`, so a repeated `event_id` counts once |
 | `customer_features` | AggregatingMergeTree via materialized view | Only aggregates that are safe to repeat: `maxState` / `argMaxState` for latest values (`last_cart_add_at`, `last_purchase_at`, profile fields) |
-| `customer_features_v` | View | Joins `customer_features` with purchase totals and the latest consent; the only thing rule queries read |
+| `customer_features_v` | View | Joins `customer_features` with purchase totals and the latest consent; what rule queries read |
+| `purchases_v` | View | One tenant's purchases (`FINAL`); read by rule conditions that limit a total to a recent window |
 | `consent` | ReplacingMergeTree (latest per customer × channel) | Read with `argMax` / `FINAL`; eventually consistent |
 | `snapshots`, `snapshot_status` | MergeTree / ReplacingMergeTree | Roaring bitmap per snapshot; status rows |

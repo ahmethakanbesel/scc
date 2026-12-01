@@ -30,6 +30,9 @@ function value(c: any) {
         <span class="font-semibold text-highlighted">{{ field(c.field) }}</span>
         <span class="text-muted">{{ t(`operator.${c.operator}`) }}</span>
         <span class="rounded bg-elevated px-1.5 font-mono text-[12px]">{{ value(c) }}</span>
+        <span v-if="c.within" class="text-muted">
+          {{ t('rule.within', { window: t(`unit.${c.within.unit}`, { n: c.within.amount }, c.within.amount) }) }}
+        </span>
       </div>
     </template>
   </div>

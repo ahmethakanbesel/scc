@@ -90,7 +90,7 @@ func (s *Server) GetCatalog(_ context.Context, _ api.GetCatalogRequestObject) (a
 		for i, o := range f.Operators {
 			ops[i] = string(o)
 		}
-		cf := api.CatalogField{Name: f.Name, Type: api.CatalogFieldType(f.Type), Operators: ops, Description: f.Description}
+		cf := api.CatalogField{Name: f.Name, Type: api.CatalogFieldType(f.Type), Operators: ops, Description: f.Description, Windowed: f.Windowed}
 		if len(f.Values) > 0 {
 			cf.Values = &f.Values
 		}

@@ -36,6 +36,7 @@ const (
 	CodeUnknownUnit        = "unknown_unit"
 	CodeRangeOrder         = "range_order"
 	CodeEmptyValues        = "empty_values"
+	CodeWithinNotAllowed   = "within_not_allowed"
 )
 
 var messages = map[string]string{
@@ -59,6 +60,7 @@ var messages = map[string]string{
 	CodeUnknownUnit:        "{unit} is not a unit; use day, week or month",
 	CodeRangeOrder:         "min must not be greater than max",
 	CodeEmptyValues:        "the list needs at least one value",
+	CodeWithinNotAllowed:   "{field} can't be limited to a window; within works only on totals",
 }
 
 // String renders the problem as "<path>: <message>".

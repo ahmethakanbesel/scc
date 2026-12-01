@@ -42,6 +42,11 @@ func (c *Catalog) conditionSchemas() []any {
 				"field":    map[string]any{"const": f.Name, "description": f.Description},
 				"operator": map[string]any{"enum": v.ops},
 			}
+			if f.Windowed {
+				w := c.window()
+				w["description"] = "Optional: count only purchases in this recent window; leave it out to count all of them"
+				props["within"] = w
+			}
 			required := []string{"field", "operator"}
 			if v.value != nil {
 				props["value"] = v.value
@@ -51,6 +56,16 @@ func (c *Catalog) conditionSchemas() []any {
 		}
 	}
 	return out
+}
+
+func (c *Catalog) window() map[string]any {
+	return map[string]any{
+		"type": "object", "additionalProperties": false, "required": []string{"amount", "unit"},
+		"properties": map[string]any{
+			"amount": map[string]any{"type": "integer", "minimum": 1, "maximum": c.limits.MaxAmount},
+			"unit":   map[string]any{"enum": Units},
+		},
+	}
 }
 
 type variant struct {
@@ -68,13 +83,7 @@ func (c *Catalog) variants(f Field) []variant {
 		}
 		return out
 	}
-	window := map[string]any{
-		"type": "object", "additionalProperties": false, "required": []string{"amount", "unit"},
-		"properties": map[string]any{
-			"amount": map[string]any{"type": "integer", "minimum": 1, "maximum": c.limits.MaxAmount},
-			"unit":   map[string]any{"enum": Units},
-		},
-	}
+	window := c.window()
 	number := map[string]any{"type": "number", "minimum": 0}
 	var vs []variant
 	add := func(ops []Operator, value map[string]any) {

@@ -142,7 +142,8 @@
     "amount_out_of_range": "The amount must be between 1 and {max}.",
     "unknown_unit": "Use days, weeks or months.",
     "range_order": "The minimum is above the maximum.",
-    "empty_values": "Add at least one value."
+    "empty_values": "Add at least one value.",
+    "within_not_allowed": "{field} can't be limited to a time window."
   },
   "field": {
     "city": "City",
@@ -402,5 +403,8 @@
     "effect_some": "Accepting marks the content of variants with a new angle out of date.",
     "effect_new": "Accepting keeps the written content; new variants or channels still need writing.",
     "effect_none": "Accepting keeps the written content as it is."
+  },
+  "rule": {
+    "within": "in the last {window}"
   }
 }

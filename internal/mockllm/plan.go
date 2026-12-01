@@ -25,7 +25,9 @@ func fold(s string) string {
 
 var (
 	reDays    = regexp.MustCompile(`(\d+)\s*(gun|day)`)
-	rePercent = regexp.MustCompile(`%\s*(\d{1,2})|(\d{1,2})\s*%`)
+	reMonths  = regexp.MustCompile(`(\d+)\s*(?:ay|months?)\b`)
+	reSpend   = regexp.MustCompile(`(\d+)\s*(?:tl|lira|try)\b`)
+	rePercent = regexp.MustCompile(`%\s*(\d{1,2})|(\d{1,2})\s*%|yuzde\s*(\d{1,2})`)
 	reHour    = regexp.MustCompile(`(?:saat|at)\s*(\d{1,2})`)
 	reWeights = regexp.MustCompile(`(\d{2})\s*/\s*(\d{2})`)
 	reCoupon  = regexp.MustCompile(`\b[A-Z]{3,10}[0-9]{1,4}\b`)
@@ -77,6 +79,14 @@ func planReply(msg, scenario string, retry bool) string {
 	case notBought:
 		conds = append(conds, map[string]any{"field": "last_purchase_at", "operator": "not_within_last", "value": map[string]any{"amount": days, "unit": "day"}})
 	}
+	if m := reSpend.FindStringSubmatch(b); m != nil && contains(b, "alisveris", "harca", "spent", "spend") {
+		n, _ := strconv.Atoi(m[1])
+		c := map[string]any{"field": "total_spent", "operator": "gte", "value": n}
+		if w := window(b); w != nil {
+			c["within"] = w
+		}
+		conds = append(conds, c)
+	}
 	if contains(b, "gold", "altin") {
 		conds = append(conds, map[string]any{"field": "loyalty_tier", "operator": "eq", "value": "gold"})
 	}
@@ -110,8 +120,8 @@ func planReply(msg, scenario string, retry bool) string {
 	}
 
 	vars := map[string]any{}
-	if m := rePercent.FindStringSubmatch(brief); m != nil {
-		n, _ := strconv.Atoi(m[1] + m[2])
+	if m := rePercent.FindStringSubmatch(b); m != nil {
+		n, _ := strconv.Atoi(m[1] + m[2] + m[3])
 		vars["discount"] = n
 	}
 	if code := reCoupon.FindString(brief); code != "" {
@@ -156,6 +166,19 @@ func planReply(msg, scenario string, retry bool) string {
 		return "Sure! Here is the campaign plan you asked for:\n" + string(out)
 	}
 	return string(out)
+}
+
+// window returns the period the brief names ("son 1 ay", "last 90 days"), or nil.
+func window(b string) map[string]any {
+	if m := reMonths.FindStringSubmatch(b); m != nil {
+		n, _ := strconv.Atoi(m[1])
+		return map[string]any{"amount": n, "unit": "month"}
+	}
+	if m := reDays.FindStringSubmatch(b); m != nil {
+		n, _ := strconv.Atoi(m[1])
+		return map[string]any{"amount": n, "unit": "day"}
+	}
+	return nil
 }
 
 func pick(tr bool, trText, enText string) string {

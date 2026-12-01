@@ -51,6 +51,9 @@ type Field struct {
 	Operators   []Operator `json:"operators"`
 	Values      []string   `json:"values,omitempty"`
 	Description string     `json:"description"`
+	// Windowed fields are totals that a condition can limit to a recent window with "within" ("spent
+	// 250 or more in the last month"). Without it they count everything.
+	Windowed bool `json:"windowed,omitempty"`
 }
 
 // Allows reports whether op can be used with the field.
@@ -139,8 +142,8 @@ func New(limits Limits, languages []string) *Catalog {
 			{Name: "city", Type: Enum, Operators: enumOps, Values: Cities, Description: "City the customer lives in"},
 			{Name: "language", Type: Enum, Operators: []Operator{Eq, In}, Values: slices.Clone(languages), Description: "Customer's preferred language"},
 			{Name: "loyalty_tier", Type: Enum, Operators: enumOps, Values: LoyaltyTiers, Description: "Loyalty programme tier"},
-			{Name: "total_orders", Type: Number, Operators: numberOps, Description: "Number of purchases ever"},
-			{Name: "total_spent", Type: Number, Operators: moneyOps, Description: "Total amount spent ever, in TRY"},
+			{Name: "total_orders", Type: Number, Operators: numberOps, Windowed: true, Description: "Number of purchases; ever, or with within only those in that recent window"},
+			{Name: "total_spent", Type: Number, Operators: moneyOps, Windowed: true, Description: "Amount spent, in TRY; ever, or with within only in that recent window"},
 			{Name: "last_cart_add_at", Type: Timestamp, Operators: timestampOps, Description: "When the customer last added a product to the cart"},
 			{Name: "last_purchase_at", Type: Timestamp, Operators: timestampOps, Description: "When the customer last bought something"},
 			{Name: "signup_at", Type: Timestamp, Operators: []Operator{WithinLast, NotWithinLast}, Description: "When the customer signed up"},

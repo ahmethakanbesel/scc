@@ -66,7 +66,7 @@ func (c *Client) Catalog(ctx context.Context) (composer.Catalog, error) {
 	}
 	out := composer.Catalog{RuleSchema: resp.JSON200.RuleSchema}
 	for _, f := range resp.JSON200.Fields {
-		cf := composer.Field{Name: f.Name, Type: string(f.Type), Operators: f.Operators, Description: f.Description}
+		cf := composer.Field{Name: f.Name, Type: string(f.Type), Operators: f.Operators, Description: f.Description, Windowed: f.Windowed}
 		if f.Values != nil {
 			cf.Values = *f.Values
 		}

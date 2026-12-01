@@ -31,6 +31,8 @@ type expect struct {
 	Coupon      string   `json:"coupon"`
 	Scheduled   *bool    `json:"scheduled"`
 	Unsupported bool     `json:"unsupported"`
+	// Windowed lists totals that must be limited to a window ("within").
+	Windowed []string `json:"windowed"`
 }
 
 type evalCase struct {
@@ -71,7 +73,7 @@ func catalogFor(cat *catalog.Catalog) composer.Catalog {
 		for i, o := range f.Operators {
 			ops[i] = string(o)
 		}
-		out.Fields = append(out.Fields, composer.Field{Name: f.Name, Type: string(f.Type), Operators: ops, Values: f.Values, Description: f.Description})
+		out.Fields = append(out.Fields, composer.Field{Name: f.Name, Type: string(f.Type), Operators: ops, Values: f.Values, Description: f.Description, Windowed: f.Windowed})
 	}
 	for _, v := range cat.Variables() {
 		out.Variables = append(out.Variables, composer.Variable{Name: v.Name, Source: string(v.Source), MaxLen: v.MaxLen, Examples: v.Examples, Description: v.Description})
@@ -118,7 +120,33 @@ func score(p composer.Plan, e expect) map[string]bool {
 	if e.Unsupported {
 		out["unsupported reported"] = len(p.Unsupported) > 0
 	}
+	for _, f := range e.Windowed {
+		out["window on "+f] = hasWindow(p.Segment, f)
+	}
 	return out
+}
+
+// hasWindow reports whether some condition on field carries "within".
+func hasWindow(segment json.RawMessage, field string) bool {
+	var g struct {
+		Conditions []json.RawMessage `json:"conditions"`
+	}
+	if json.Unmarshal(segment, &g) != nil {
+		return false
+	}
+	for _, raw := range g.Conditions {
+		var c struct {
+			Field  string          `json:"field"`
+			Within json.RawMessage `json:"within"`
+		}
+		if json.Unmarshal(raw, &c) == nil && c.Field == field && c.Within != nil {
+			return true
+		}
+		if hasWindow(raw, field) {
+			return true
+		}
+	}
+	return false
 }
 
 func TestEvaluationSet(t *testing.T) {

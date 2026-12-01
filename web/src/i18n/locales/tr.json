@@ -142,7 +142,8 @@
     "amount_out_of_range": "Miktar 1 ile {max} arasında olmalı.",
     "unknown_unit": "Gün, hafta ya da ay kullan.",
     "range_order": "En düşük değer en yüksekten büyük.",
-    "empty_values": "En az bir değer ekle."
+    "empty_values": "En az bir değer ekle.",
+    "within_not_allowed": "{field} bir zaman aralığıyla sınırlanamaz."
   },
   "field": {
     "city": "Şehir",
@@ -402,5 +403,8 @@
     "effect_some": "Kabul edersen açısı değişen varyantların içeriği eskir.",
     "effect_new": "Kabul edersen yazılmış içerik korunur; yeni varyant veya kanallar için yazılması gerekir.",
     "effect_none": "Kabul edersen yazılmış içerik olduğu gibi kalır."
+  },
+  "rule": {
+    "within": "son {window} içinde"
   }
 }

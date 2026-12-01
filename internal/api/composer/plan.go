@@ -71,6 +71,7 @@ type Field struct {
 	Operators   []string
 	Values      []string
 	Description string
+	Windowed    bool // a total a condition can limit to a recent window with "within"
 }
 
 // Variable is a content placeholder.

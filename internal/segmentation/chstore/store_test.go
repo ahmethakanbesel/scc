@@ -55,7 +55,7 @@ func mustRule(t *testing.T, s string) rule.Rule {
 }
 
 // seed writes the same data shape for a tenant: customer 1 and 2 in İstanbul with an open cart,
-// customer 2 bought after the cart add, customer 3 in Ankara.
+// customer 2 bought 200 after the cart add (yesterday), customer 3 in Ankara bought 500 45 days ago.
 func seed(t *testing.T, s *chstore.Store, tn tenant.ID) {
 	t.Helper()
 	ctx := context.Background()
@@ -71,7 +71,8 @@ func seed(t *testing.T, s *chstore.Store, tn tenant.ID) {
 		return ingest.Event{ID: uuid.New(), CustomerID: c, Type: "cart_add", OccurredAt: asOf.AddDate(0, 0, -daysAgo), Product: "Kulaklık", Price: 1299.9, Quantity: 1}
 	}
 	purchase := ingest.Event{ID: uuid.New(), CustomerID: 2, Type: "purchase", OccurredAt: asOf.AddDate(0, 0, -1), Price: 100, Quantity: 2}
-	events := []ingest.Event{cartAdd(1, 5), cartAdd(2, 5), purchase, cartAdd(3, 40)}
+	older := ingest.Event{ID: uuid.New(), CustomerID: 3, Type: "purchase", OccurredAt: asOf.AddDate(0, 0, -45), Price: 250, Quantity: 2}
+	events := []ingest.Event{cartAdd(1, 5), cartAdd(2, 5), purchase, older, cartAdd(3, 40)}
 	if err := s.WriteEvents(ctx, tn, events, ""); err != nil {
 		t.Fatal(err)
 	}
@@ -121,6 +122,33 @@ func TestStore(t *testing.T) {
 		}
 	})
 
+	t.Run("windowed totals count only purchases in the window", func(t *testing.T) {
+		tests := []struct {
+			name string
+			rule string
+			want int64
+		}{
+			{name: "spent 150 or more ever", want: 2, rule: `{"field":"total_spent","operator":"gte","value":150}`},
+			{name: "spent 150 or more in the last 30 days", want: 1, rule: `{"field":"total_spent","operator":"gte","value":150,"within":{"amount":30,"unit":"day"}}`},
+			{name: "spent 150 or more in the last 2 months", want: 2, rule: `{"field":"total_spent","operator":"gte","value":150,"within":{"amount":2,"unit":"month"}}`},
+			{name: "a repeated purchase counts once", want: 1, rule: `{"field":"total_spent","operator":"between","value":{"min":200,"max":200},"within":{"amount":1,"unit":"week"}}`},
+			{name: "spent less than 100 includes non-buyers", want: 2, rule: `{"field":"total_spent","operator":"lt","value":100,"within":{"amount":30,"unit":"day"}}`},
+			{name: "no order in the window", want: 2, rule: `{"field":"total_orders","operator":"eq","value":0,"within":{"amount":30,"unit":"day"}}`},
+			{name: "one order in the last 2 months", want: 2, rule: `{"field":"total_orders","operator":"eq","value":1,"within":{"amount":2,"unit":"month"}}`},
+		}
+		for _, tt := range tests {
+			t.Run(tt.name, func(t *testing.T) {
+				reach, err := s.Reach(ctx, tenantA, mustRule(t, `{"op":"and","conditions":[`+tt.rule+`]}`), asOf, 0)
+				if err != nil {
+					t.Fatal(err)
+				}
+				if reach.Total != tt.want {
+					t.Errorf("reach = %d, want %d", reach.Total, tt.want)
+				}
+			})
+		}
+	})
+
 	t.Run("another tenant sees nothing", func(t *testing.T) {
 		reach, err := s.Reach(ctx, tenantB, mustRule(t, `{"op":"and","conditions":[{"field":"total_orders","operator":"gte","value":0}]}`), asOf, 10)
 		if err != nil {
@@ -128,6 +156,26 @@ func TestStore(t *testing.T) {
 		}
 		if reach.Total != 0 || len(reach.Samples) != 0 {
 			t.Errorf("tenant B reach = %+v, want nothing", reach)
+		}
+	})
+
+	t.Run("windowed totals don't count another tenant's purchases", func(t *testing.T) {
+		// Tenant C has customer 2 too, but no purchases: tenant A's purchases of customer 2 must not count.
+		tenantC := tenant.Trusted(uuid.MustParse("0190f4a8-0000-7000-8000-00000000000c"))
+		c2 := ingest.Customer{ID: 2, FirstName: "Mehmet", Phone: "+905550000002", City: "İstanbul", Language: "tr", Timezone: "Europe/Istanbul", SignupAt: asOf.AddDate(-1, 0, 0)}
+		if err := s.UpsertCustomers(ctx, tenantC, []ingest.Customer{c2}, asOf); err != nil {
+			t.Fatal(err)
+		}
+		bought, err := s.Reach(ctx, tenantC, mustRule(t, `{"op":"and","conditions":[{"field":"total_spent","operator":"gt","value":0,"within":{"amount":1,"unit":"month"}}]}`), asOf, 10)
+		if err != nil {
+			t.Fatal(err)
+		}
+		none, err := s.Reach(ctx, tenantC, mustRule(t, `{"op":"and","conditions":[{"field":"total_orders","operator":"eq","value":0,"within":{"amount":1,"unit":"month"}}]}`), asOf, 10)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if bought.Total != 0 || none.Total != 1 {
+			t.Errorf("tenant C: spent in the window = %d (want 0), no order in the window = %d (want 1)", bought.Total, none.Total)
 		}
 	})
 

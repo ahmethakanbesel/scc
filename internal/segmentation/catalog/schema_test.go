@@ -39,6 +39,8 @@ func TestRuleSchema(t *testing.T) {
 		{name: "too deep", valid: false, rule: `{"op":"or","conditions":[{"op":"and","conditions":[{"op":"and","conditions":[{"field":"cart_open","operator":"eq","value":true}]}]}]}`},
 		{name: "wrong operator for field", valid: false, rule: `{"op":"and","conditions":[{"field":"cart_open","operator":"gt","value":true}]}`},
 		{name: "unknown city", valid: false, rule: `{"op":"and","conditions":[{"field":"city","operator":"eq","value":"Paris"}]}`},
+		{name: "total in a window", valid: true, rule: `{"op":"and","conditions":[{"field":"total_spent","operator":"gte","value":250,"within":{"amount":1,"unit":"month"}}]}`},
+		{name: "window on a field that isn't a total", valid: false, rule: `{"op":"and","conditions":[{"field":"city","operator":"eq","value":"Bursa","within":{"amount":1,"unit":"month"}}]}`},
 		{name: "value on is_null", valid: false, rule: `{"op":"and","conditions":[{"field":"last_purchase_at","operator":"is_null","value":1}]}`},
 	}
 	for _, tt := range tests {

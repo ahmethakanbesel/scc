@@ -144,8 +144,17 @@ with `FINAL`, where a repeated `event_id` collapses to one row. This also makes 
 delivery harmless (37). Found while comparing with Dittofeed, which counts with `uniqState`
 (docs/research/dittofeed-comparison.md).
 
-**Consequences.** Rule fields are limited to what the feature table holds; the same list is the allowed
-field list for the LLM. If preview p95 goes above about 1 second, saved segments and precomputation are
+**Windowed totals.** "Spent 250 or more in the last month" can't come from a stored value without going
+stale, so `total_orders` and `total_spent` take an optional `within` window that is applied at query
+time: the condition becomes a `customer_id IN (…)` subquery that sums the tenant's purchases since
+`as_of` minus the window, through the parameterized view `purchases_v(tenant = …)`. These conditions
+read per-purchase rows, so their cost grows with purchases, as the all-time totals already did; the
+reader's per-query limits still bound them. *Alternatives:* fixed fields such as `spent_30d` (rejected:
+only some windows, and they go stale without a refresh job); per-customer daily rollups (later, if
+preview p95 for windowed rules goes above about 1 second).
+
+**Consequences.** Rule fields are limited to what the feature table and the purchases view hold; the
+same list is the allowed field list for the LLM. If preview p95 goes above about 1 second, saved segments and precomputation are
 the next step.
 
 ## 5. Frozen segments are Roaring bitmaps; UUIDv7 everywhere else
@@ -320,7 +329,8 @@ its version is pinned exactly.
   message sending is retried at the job level in River, so retries survive restarts and respect rate
   limits and quiet hours.
 - Waiting for a 429, quiet hours or an open breaker does **not** use up attempts. A total deadline per
-  message (`SEND_DEADLINE`) bounds it instead.
+  message (`SEND_DEADLINE`) bounds it instead. It counts from `queued_at`: when the message was
+  created, or when a marketer last retried it by hand.
 - All limits are configurable through environment variables.
 
 **Why.** Retrying permanent errors wastes capacity; retrying systemic ones fails thousands of messages
@@ -695,7 +705,7 @@ every FEEDER_INTERVAL, per channel (one sender process holds an advisory lock):
   while free > 0 and some tenant has work:
     tenant = least recently served tenant with work
     in InTenant(tenant): take up to FEEDER_QUANTUM queued, unadmitted messages of sending dispatches
-                         (oldest first, FOR UPDATE SKIP LOCKED), insert their jobs, set admitted_at
+                         (by queued_at, FOR UPDATE SKIP LOCKED), insert their jobs, set admitted_at
     mark the tenant served now; drop it from the list when it has nothing left
 ```
 
@@ -735,7 +745,8 @@ full capacity when a tenant is alone, and keeps a new tenant's first message wit
 **Consequences.**
 - `messages` gets `admitted_at`; the sender database gets `delivery_backlog`. The schema test lists it
   as a global table.
-- Within one tenant, messages go out oldest first (by dispatch, then message id).
+- Within one tenant, messages go out in the order they were queued (`queued_at`, then message id); a
+  manual retry queues a message again at the back.
 - A fairness test creates a large send for tenant A and a small one for tenant B started later; B's
   messages must all be admitted within a few feeder rounds, interleaved with A's.
 - Metrics: `scc_feeder_admitted_total{channel}` and `scc_feeder_tenants_waiting{channel}`; how long
@@ -854,4 +865,3 @@ through the same outbox (left for later; it still calls the sender directly).
 - Pause and cancel appear once the dispatch exists. A campaign whose handover failed for good stays
   `launched` with the error shown and nothing sent; handing it over again is a manual operation for now.
 - The job runs in the job runner, so it may use `tenant.Trusted` with the tenant from its arguments (32).
-

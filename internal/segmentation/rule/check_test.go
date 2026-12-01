@@ -35,6 +35,11 @@ func TestCheckNormalizes(t *testing.T) {
 			want: `{"conditions":[{"field":"signup_at","operator":"not_within_last","value":{"amount":2,"unit":"week"}}],"op":"and"}`,
 		},
 		{
+			name: "total limited to a window",
+			in:   `{"op":"and","conditions":[{"field":"total_spent","operator":"gte","value":250,"within":{"amount":1,"unit":"months"}}]}`,
+			want: `{"conditions":[{"field":"total_spent","operator":"gte","value":250,"within":{"amount":1,"unit":"month"}}],"op":"and"}`,
+		},
+		{
 			name: "nested not and null check",
 			in:   `{"op":"and","conditions":[{"op":"not","conditions":[{"field":"last_purchase_at","operator":"is_null"}]},{"field":"total_spent","operator":"between","value":{"min":100,"max":500.5}}]}`,
 			want: `{"conditions":[{"conditions":[{"field":"last_purchase_at","operator":"is_null"}],"op":"not"},{"field":"total_spent","operator":"between","value":{"min":100,"max":500.5}}],"op":"and"}`,
@@ -82,6 +87,9 @@ func TestCheckProblems(t *testing.T) {
 		{name: "bad group op", in: `{"op":"xor","conditions":[{"field":"cart_open","operator":"eq","value":true}]}`, want: []string{"/op invalid_group_op"}},
 		{name: "unknown key", in: `{"op":"and","conditions":[{"field":"cart_open","operator":"eq","value":true,"sql":"1=1"}]}`, want: []string{"/conditions/0/sql unknown_key"}},
 		{name: "too deep", in: `{"op":"and","conditions":[{"op":"and","conditions":[{"op":"and","conditions":[{"op":"and","conditions":[{"field":"cart_open","operator":"eq","value":true}]}]}]}]}`, want: []string{"/conditions/0/conditions/0/conditions/0 too_deep"}},
+		{name: "within on a field that isn't a total", in: `{"op":"and","conditions":[{"field":"city","operator":"eq","value":"Bursa","within":{"amount":1,"unit":"month"}}]}`, want: []string{"/conditions/0/within within_not_allowed"}},
+		{name: "within with an unknown unit", in: `{"op":"and","conditions":[{"field":"total_orders","operator":"gte","value":2,"within":{"amount":1,"unit":"year"}}]}`, want: []string{"/conditions/0/within/unit unknown_unit"}},
+		{name: "within amount out of range", in: `{"op":"and","conditions":[{"field":"total_spent","operator":"gte","value":2,"within":{"amount":0,"unit":"day"}}]}`, want: []string{"/conditions/0/within/amount amount_out_of_range"}},
 		{name: "too many conditions", in: `{"op":"and","conditions":[` + repeat(`{"field":"cart_open","operator":"eq","value":true}`, 6) + `]}`, want: []string{" too_many_conditions"}},
 	}
 	for _, tt := range tests {
@@ -104,6 +112,14 @@ func TestProblemMessageSuggests(t *testing.T) {
 		"İstanbul, Ankara, İzmir, Bursa, Antalya, Adana, Konya, Gaziantep, Kayseri, Eskişehir"
 	if got := problems.Error(); got != want {
 		t.Errorf("message = %q, want %q", got, want)
+	}
+}
+
+func TestHashSeesWindow(t *testing.T) {
+	ever, _ := rule.Check([]byte(`{"op":"and","conditions":[{"field":"total_spent","operator":"gte","value":250}]}`), cat)
+	month, _ := rule.Check([]byte(`{"op":"and","conditions":[{"field":"total_spent","operator":"gte","value":250,"within":{"amount":1,"unit":"month"}}]}`), cat)
+	if ever.Hash() == month.Hash() {
+		t.Error("a total with and without a window have the same hash")
 	}
 }
 

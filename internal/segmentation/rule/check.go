@@ -124,7 +124,7 @@ func hasAny(m map[string]any, keys ...string) bool {
 
 func (c *checker) condition(v any, path string) (Condition, bool) {
 	c.conditions++
-	m, ok := c.object(v, path, "field", "operator", "value")
+	m, ok := c.object(v, path, "field", "operator", "value", "within")
 	if !ok {
 		return Condition{}, false
 	}
@@ -151,6 +151,17 @@ func (c *checker) condition(v any, path string) (Condition, bool) {
 		return Condition{}, false
 	}
 	cond := Condition{Field: f, Operator: op}
+	if w, has := m["within"]; has {
+		if !f.Windowed {
+			c.add(path+"/within", CodeWithinNotAllowed, map[string]any{"field": f.Name})
+			return cond, false
+		}
+		val, ok := c.window(w, path+"/within")
+		if !ok {
+			return cond, false
+		}
+		cond.Within = &val.Window
+	}
 	raw, hasValue := m["value"]
 	if op.TakesNoValue() {
 		if hasValue {
