@@ -130,6 +130,29 @@ paths:
               schema: { $ref: "#/components/schemas/Error" }
         default: { $ref: "#/components/responses/Error" }
 
+  /customers/{customer_id}/consent:
+    get:
+      operationId: getConsent
+      summary: A customer's current consent per channel; no consent row means no consent
+      parameters:
+        - name: customer_id
+          in: path
+          required: true
+          schema: { type: integer, format: uint64 }
+      responses:
+        "200":
+          description: Consent per channel
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [channels]
+                properties:
+                  channels:
+                    type: object
+                    additionalProperties: { type: boolean }
+        default: { $ref: "#/components/responses/Error" }
+
   /customers:
     post:
       operationId: upsertCustomers

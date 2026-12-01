@@ -527,6 +527,11 @@ type ClientInterface interface {
 	// Corresponds with POST /customers (the `UpsertCustomers` operationId).
 	UpsertCustomers(ctx context.Context, body UpsertCustomersJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error)
 
+	// GetConsent A customer's current consent per channel; no consent row means no consent
+	//
+	// Corresponds with GET /customers/{customer_id}/consent (the `GetConsent` operationId).
+	GetConsent(ctx context.Context, customerId uint64, reqEditors ...RequestEditorFn) (*http.Response, error)
+
 	// PreviewRuleWithBody Reach of a rule per channel and language, with a few sample customers
 	//
 	// Takes any type of body and a specified content type.
@@ -645,6 +650,21 @@ func (c *Client) UpsertCustomersWithBody(ctx context.Context, contentType string
 // Corresponds with POST /customers (the `UpsertCustomers` operationId).
 func (c *Client) UpsertCustomers(ctx context.Context, body UpsertCustomersJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error) {
 	req, err := NewUpsertCustomersRequest(c.Server, body)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+// GetConsent A customer's current consent per channel; no consent row means no consent
+//
+// Corresponds with GET /customers/{customer_id}/consent (the `GetConsent` operationId).
+func (c *Client) GetConsent(ctx context.Context, customerId uint64, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewGetConsentRequest(c.Server, customerId)
 	if err != nil {
 		return nil, err
 	}
@@ -916,6 +936,40 @@ func NewUpsertCustomersRequestWithBody(server string, contentType string, body i
 	}
 
 	req.Header.Add("Content-Type", contentType)
+
+	return req, nil
+}
+
+// NewGetConsentRequest constructs an http.Request for the GetConsent method
+func NewGetConsentRequest(server string, customerId uint64) (*http.Request, error) {
+	var err error
+
+	var pathParam0 string
+
+	pathParam0, err = runtime.StyleParamWithOptions("simple", false, "customer_id", customerId, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "integer", Format: "uint64"})
+	if err != nil {
+		return nil, err
+	}
+
+	serverURL, err := url.Parse(server)
+	if err != nil {
+		return nil, err
+	}
+
+	operationPath := "/customers/" + pathParam0 + "/consent"
+	if operationPath[0] == '/' {
+		operationPath = "." + operationPath
+	}
+
+	queryURL, err := serverURL.Parse(operationPath)
+	if err != nil {
+		return nil, err
+	}
+
+	req, err := http.NewRequest(http.MethodGet, queryURL.String(), nil)
+	if err != nil {
+		return nil, err
+	}
 
 	return req, nil
 }
@@ -1352,6 +1406,13 @@ type ClientWithResponsesInterface interface {
 	// Corresponds with POST /customers (the `UpsertCustomers` operationId).
 	UpsertCustomersWithResponse(ctx context.Context, body UpsertCustomersJSONRequestBody, reqEditors ...RequestEditorFn) (*UpsertCustomersResponse, error)
 
+	// GetConsentWithResponse A customer's current consent per channel; no consent row means no consent
+	//
+	// Returns a wrapper object for the known response body format(s).
+	//
+	// Corresponds with GET /customers/{customer_id}/consent (the `GetConsent` operationId).
+	GetConsentWithResponse(ctx context.Context, customerId uint64, reqEditors ...RequestEditorFn) (*GetConsentResponse, error)
+
 	// PreviewRuleWithBodyWithResponse Reach of a rule per channel and language, with a few sample customers
 	//
 	// Takes any type of body and a specified content type, and returns a wrapper object for the known response body format(s).
@@ -1529,6 +1590,58 @@ func (r UpsertCustomersResponse) StatusCode() int {
 
 // ContentType is a convenience method to retrieve the Content-Type value from the HTTP response headers
 func (r UpsertCustomersResponse) ContentType() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Header.Get("Content-Type")
+	}
+	return ""
+}
+
+type GetConsentResponse struct {
+	Body         []byte
+	HTTPResponse *http.Response
+	// JSON200 the response for an HTTP 200 `application/json` response
+	JSON200 *struct {
+		Channels map[string]bool `json:"channels"`
+	}
+	// JSONDefault the response for an HTTP default `application/json` response
+	JSONDefault *Error
+}
+
+// GetJSON200 returns the response for an HTTP 200 `application/json` response
+func (r GetConsentResponse) GetJSON200() *struct {
+	Channels map[string]bool `json:"channels"`
+} {
+	return r.JSON200
+}
+
+// GetJSONDefault returns the response for an HTTP default `application/json` response
+func (r GetConsentResponse) GetJSONDefault() *Error {
+	return r.JSONDefault
+}
+
+// GetBody returns the raw response body bytes
+func (r GetConsentResponse) GetBody() []byte {
+	return r.Body
+}
+
+// Status returns HTTPResponse.Status
+func (r GetConsentResponse) Status() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Status
+	}
+	return http.StatusText(0)
+}
+
+// StatusCode returns HTTPResponse.StatusCode
+func (r GetConsentResponse) StatusCode() int {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.StatusCode
+	}
+	return 0
+}
+
+// ContentType is a convenience method to retrieve the Content-Type value from the HTTP response headers
+func (r GetConsentResponse) ContentType() string {
 	if r.HTTPResponse != nil {
 		return r.HTTPResponse.Header.Get("Content-Type")
 	}
@@ -1945,6 +2058,19 @@ func (c *ClientWithResponses) UpsertCustomersWithResponse(ctx context.Context, b
 	return ParseUpsertCustomersResponse(rsp)
 }
 
+// GetConsentWithResponse A customer's current consent per channel; no consent row means no consent
+//
+// Returns a wrapper object for the known response body format(s).
+//
+// Corresponds with GET /customers/{customer_id}/consent (the `GetConsent` operationId).
+func (c *ClientWithResponses) GetConsentWithResponse(ctx context.Context, customerId uint64, reqEditors ...RequestEditorFn) (*GetConsentResponse, error) {
+	rsp, err := c.GetConsent(ctx, customerId, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseGetConsentResponse(rsp)
+}
+
 // PreviewRuleWithBodyWithResponse Reach of a rule per channel and language, with a few sample customers
 //
 // Takes any type of body and a specified content type, and returns a wrapper object for the known response body format(s).
@@ -2149,6 +2275,41 @@ func ParseUpsertCustomersResponse(rsp *http.Response) (*UpsertCustomersResponse,
 	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 200:
 		var dest struct {
 			Stored int `json:"stored"`
+		}
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON200 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && true:
+		var dest Error
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSONDefault = &dest
+
+	}
+
+	return response, nil
+}
+
+// ParseGetConsentResponse parses an HTTP response from a GetConsentWithResponse call
+func ParseGetConsentResponse(rsp *http.Response) (*GetConsentResponse, error) {
+	bodyBytes, err := io.ReadAll(rsp.Body)
+	defer func() { _ = rsp.Body.Close() }()
+	if err != nil {
+		return nil, err
+	}
+
+	response := &GetConsentResponse{
+		Body:         bodyBytes,
+		HTTPResponse: rsp,
+	}
+
+	switch {
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 200:
+		var dest struct {
+			Channels map[string]bool `json:"channels"`
 		}
 		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
 			return nil, err
@@ -2441,6 +2602,9 @@ type ServerInterface interface {
 	// UpsertCustomers Create or update customer profiles (seed and imports)
 	// (POST /customers)
 	UpsertCustomers(w http.ResponseWriter, r *http.Request)
+	// GetConsent A customer's current consent per channel; no consent row means no consent
+	// (GET /customers/{customer_id}/consent)
+	GetConsent(w http.ResponseWriter, r *http.Request, customerId uint64)
 	// PreviewRule Reach of a rule per channel and language, with a few sample customers
 	// (POST /preview)
 	PreviewRule(w http.ResponseWriter, r *http.Request)
@@ -2492,6 +2656,32 @@ func (siw *ServerInterfaceWrapper) UpsertCustomers(w http.ResponseWriter, r *htt
 
 	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		siw.Handler.UpsertCustomers(w, r)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// GetConsent operation middleware
+func (siw *ServerInterfaceWrapper) GetConsent(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "customer_id" -------------
+	var customerId uint64
+
+	err = runtime.BindStyledParameterWithOptions("simple", "customer_id", r.PathValue("customer_id"), &customerId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "integer", Format: "uint64", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "customer_id", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.GetConsent(w, r, customerId)
 	}))
 
 	for _, middleware := range siw.HandlerMiddlewares {
@@ -2883,6 +3073,7 @@ func HandlerWithOptions(si ServerInterface, options StdHTTPServerOptions) http.H
 	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/snapshots", wrapper.CreateSnapshot)
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/snapshots/{snapshot_id}", wrapper.GetSnapshot)
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/snapshots/{snapshot_id}/members", wrapper.ListSnapshotMembers)
+	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/customers/{customer_id}/consent", wrapper.GetConsent)
 	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/customers", wrapper.UpsertCustomers)
 	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/v1/events", wrapper.IngestEvents)
 	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/v1/consent", wrapper.IngestConsent)
@@ -2960,6 +3151,47 @@ type UpsertCustomersdefaultJSONResponse struct {
 }
 
 func (response UpsertCustomersdefaultJSONResponse) VisitUpsertCustomersResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(response.StatusCode)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetConsentRequestObject struct {
+	CustomerId uint64 `json:"customer_id"`
+}
+
+type GetConsentResponseObject interface {
+	VisitGetConsentResponse(w http.ResponseWriter) error
+}
+
+type GetConsent200JSONResponse struct {
+	Channels map[string]bool `json:"channels"`
+}
+
+func (response GetConsent200JSONResponse) VisitGetConsentResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetConsentdefaultJSONResponse struct {
+	Body       Error
+	StatusCode int
+}
+
+func (response GetConsentdefaultJSONResponse) VisitGetConsentResponse(w http.ResponseWriter) error {
 
 	var buf bytes.Buffer
 	if err := runtime.JSONMarshalWrite(&buf, response.Body); err != nil {
@@ -3325,6 +3557,9 @@ type StrictServerInterface interface {
 	// UpsertCustomers Create or update customer profiles (seed and imports)
 	// (POST /customers)
 	UpsertCustomers(ctx context.Context, request UpsertCustomersRequestObject) (UpsertCustomersResponseObject, error)
+	// GetConsent A customer's current consent per channel; no consent row means no consent
+	// (GET /customers/{customer_id}/consent)
+	GetConsent(ctx context.Context, request GetConsentRequestObject) (GetConsentResponseObject, error)
 	// PreviewRule Reach of a rule per channel and language, with a few sample customers
 	// (POST /preview)
 	PreviewRule(ctx context.Context, request PreviewRuleRequestObject) (PreviewRuleResponseObject, error)
@@ -3438,6 +3673,32 @@ func (sh *strictHandler) UpsertCustomers(w http.ResponseWriter, r *http.Request)
 		sh.options.ResponseErrorHandlerFunc(w, r, err)
 	} else if validResponse, ok := response.(UpsertCustomersResponseObject); ok {
 		if err := validResponse.VisitUpsertCustomersResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// GetConsent operation middleware
+func (sh *strictHandler) GetConsent(w http.ResponseWriter, r *http.Request, customerId uint64) {
+	var request GetConsentRequestObject
+
+	request.CustomerId = customerId
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.GetConsent(ctx, request.(GetConsentRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "GetConsent")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(GetConsentResponseObject); ok {
+		if err := validResponse.VisitGetConsentResponse(w); err != nil {
 			sh.options.ResponseErrorHandlerFunc(w, r, err)
 		}
 	} else if response != nil {
@@ -3662,54 +3923,56 @@ func (sh *strictHandler) IngestEvents(w http.ResponseWriter, r *http.Request, pa
 // const string: with thousands of chunks the chained `+` fold is several
 // times slower for the Go compiler than parsing a slice literal.
 var swaggerSpec = []string{
-	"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",
+	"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",
+	"G0jMp/4CglHr/MXsxQxvLjb/HQA=",
 }
 
 // decodeSpec returns the embedded OpenAPI spec as raw JSON bytes,

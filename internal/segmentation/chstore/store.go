@@ -359,3 +359,23 @@ func hashOf(ruleJSON string) string {
 	// Stored rules are normalized, so hashing the text gives the same hash as rule.Rule.Hash.
 	return rule.HashJSON([]byte(ruleJSON))
 }
+
+// Consent returns a customer's latest consent per channel. A channel without a row has no consent.
+func (s *Store) Consent(ctx context.Context, t tenant.ID, customer uint64) (map[string]bool, error) {
+	qctx := clickhouse.Context(ctx, clickhouse.WithParameters(clickhouse.Parameters{"tenant": t.String(), "customer": strconv.FormatUint(customer, 10)}))
+	rows, err := s.reader.Query(qctx, `SELECT channel, argMax(granted, changed_at) FROM consent
+		WHERE tenant_id = {tenant:UUID} AND customer_id = {customer:UInt64} GROUP BY channel`)
+	if err != nil {
+		return nil, err
+	}
+	out := map[string]bool{"sms": false, "email": false}
+	for rows.Next() {
+		var ch string
+		var granted bool
+		if err := rows.Scan(&ch, &granted); err != nil {
+			return nil, errors.Join(err, rows.Close())
+		}
+		out[ch] = granted
+	}
+	return out, errors.Join(rows.Err(), rows.Close())
+}

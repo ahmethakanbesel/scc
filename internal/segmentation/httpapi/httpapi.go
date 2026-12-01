@@ -21,8 +21,14 @@ import (
 
 var _ api.StrictServerInterface = (*Server)(nil)
 
+// ConsentReader reads a customer's current consent.
+type ConsentReader interface {
+	Consent(ctx context.Context, t tenant.ID, customer uint64) (map[string]bool, error)
+}
+
 // Server implements the segmentation API.
 type Server struct {
+	consent    ConsentReader
 	catalog    *catalog.Catalog
 	previews   *audience.Service
 	snapshots  *snapshot.Service
@@ -32,8 +38,21 @@ type Server struct {
 }
 
 // New returns the API server.
-func New(cat *catalog.Catalog, previews *audience.Service, snapshots *snapshot.Service, intake *ingest.Service, membersMax int, log *slog.Logger) *Server {
-	return &Server{catalog: cat, previews: previews, snapshots: snapshots, intake: intake, membersMax: membersMax, log: log}
+func New(cat *catalog.Catalog, previews *audience.Service, snapshots *snapshot.Service, intake *ingest.Service, consent ConsentReader, membersMax int, log *slog.Logger) *Server {
+	return &Server{catalog: cat, previews: previews, snapshots: snapshots, intake: intake, consent: consent, membersMax: membersMax, log: log}
+}
+
+// GetConsent returns a customer's current consent.
+func (s *Server) GetConsent(ctx context.Context, req api.GetConsentRequestObject) (api.GetConsentResponseObject, error) {
+	t, err := tenant.From(ctx)
+	if err != nil {
+		return nil, err
+	}
+	c, err := s.consent.Consent(ctx, t, req.CustomerId)
+	if err != nil {
+		return nil, err
+	}
+	return api.GetConsent200JSONResponse{Channels: c}, nil
 }
 
 // Handler returns the HTTP handler with authentication: ingest keys for intake when keys is not nil,

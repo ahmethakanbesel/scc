@@ -160,11 +160,19 @@ type Outcome struct {
 	Retry  error         // != nil: a temporary failure; retry with backoff (uses an attempt)
 }
 
+// ConsentChecker reads a customer's current consent for a channel.
+type ConsentChecker interface {
+	HasConsent(ctx context.Context, t tenant.ID, customer uint64, channel string) (bool, error)
+}
+
 // Options bound delivery.
 type Options struct {
 	Deadline      time.Duration
 	RetryAfterMax time.Duration
 	MinSnooze     time.Duration
+	// ConsentRecheckAfter: messages older than this check consent again before sending, since quiet
+	// hours or an outage can hold them for hours.
+	ConsentRecheckAfter time.Duration
 }
 
 // Deliverer runs the delivery of one message.
@@ -173,14 +181,15 @@ type Deliverer struct {
 	provider Provider
 	limiter  Limiter
 	breaker  Breaker
+	consent  ConsentChecker
 	refs     *RefSigner
 	opts     Options
 	now      func() time.Time
 }
 
 // NewDeliverer returns a deliverer.
-func NewDeliverer(store Store, provider Provider, limiter Limiter, breaker Breaker, refs *RefSigner, opts Options, now func() time.Time) *Deliverer {
-	return &Deliverer{store: store, provider: provider, limiter: limiter, breaker: breaker, refs: refs, opts: opts, now: now}
+func NewDeliverer(store Store, provider Provider, limiter Limiter, breaker Breaker, consent ConsentChecker, refs *RefSigner, opts Options, now func() time.Time) *Deliverer {
+	return &Deliverer{store: store, provider: provider, limiter: limiter, breaker: breaker, consent: consent, refs: refs, opts: opts, now: now}
 }
 
 // Deliver sends message id. lastAttempt tells it that a temporary failure now is final.
@@ -214,6 +223,16 @@ func (d *Deliverer) Deliver(ctx context.Context, t tenant.ID, id uuid.UUID, last
 	}
 	if wait := QuietWait(disp.QuietStart, disp.QuietEnd, m.Timezone, now); wait > 0 {
 		return d.wait(ctx, t, m, "quiet_hours", wait, now)
+	}
+	if now.Sub(m.CreatedAt) > d.opts.ConsentRecheckAfter {
+		ok, err := d.consent.HasConsent(ctx, t, m.CustomerID, m.Channel)
+		if err != nil {
+			// Never send on stale consent: wait until segmentation answers.
+			return d.wait(ctx, t, m, "consent_check", 30*time.Second, now)
+		}
+		if !ok {
+			return Outcome{}, d.finish(ctx, t, m, Change{Status: Skipped, SkipReason: "no_consent"}, now)
+		}
 	}
 	if wait := d.breaker.OpenFor(ctx, m.Channel); wait > 0 {
 		return d.wait(ctx, t, m, "breaker_open", wait, now)

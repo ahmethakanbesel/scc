@@ -62,7 +62,7 @@ func New(ctx context.Context, cfg *Config, env run.Env) ([]run.Component, error)
 	}, now)
 	signer := internaltoken.New(cfg.AuthToken, time.Minute, now)
 	keys := httpapi.NewIngestAuth(cfg.APIURL, signer, redis_rate.NewLimiter(rdb), cfg.IngestRatePerSecond, cfg.IngestKeyCacheTTL, now)
-	handler := httpapi.New(cat, previews, snapshots, intake, cfg.MembersPageMax, env.Log).Handler(signer, keys)
+	handler := httpapi.New(cat, previews, snapshots, intake, store, cfg.MembersPageMax, env.Log).Handler(signer, keys)
 	srv := httpx.NewServer(cfg.HTTPAddr, handler, cfg.Server)
 
 	return []run.Component{

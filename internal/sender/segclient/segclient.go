@@ -15,13 +15,15 @@ import (
 	seg "github.com/ahmethakanbesel/smart-campaign-composer/internal/gen/segmentationapi"
 	"github.com/ahmethakanbesel/smart-campaign-composer/internal/platform/internaltoken"
 	"github.com/ahmethakanbesel/smart-campaign-composer/internal/platform/tenant"
+	"github.com/ahmethakanbesel/smart-campaign-composer/internal/sender/delivery"
 	"github.com/ahmethakanbesel/smart-campaign-composer/internal/sender/fanout"
 	"github.com/ahmethakanbesel/smart-campaign-composer/internal/sender/optout"
 )
 
 var (
-	_ fanout.Members = (*Client)(nil)
-	_ optout.Consent = (*Client)(nil)
+	_ fanout.Members          = (*Client)(nil)
+	_ optout.Consent          = (*Client)(nil)
+	_ delivery.ConsentChecker = (*Client)(nil)
 )
 
 // Retry bounds the in-call retries.
@@ -153,4 +155,22 @@ func (c *Client) Withdraw(ctx context.Context, t tenant.ID, customer uint64, cha
 		}
 		return nil
 	})
+}
+
+// HasConsent reads the customer's current consent for a channel.
+func (c *Client) HasConsent(ctx context.Context, t tenant.ID, customer uint64, channel string) (bool, error) {
+	ctx = tenant.With(ctx, t)
+	var ok bool
+	err := c.do(ctx, func() error {
+		resp, err := c.api.GetConsentWithResponse(ctx, customer)
+		if err != nil {
+			return err
+		}
+		if resp.JSON200 == nil {
+			return &statusError{op: "consent", status: resp.StatusCode(), body: string(resp.Body)}
+		}
+		ok = resp.JSON200.Channels[channel]
+		return nil
+	})
+	return ok, err
 }

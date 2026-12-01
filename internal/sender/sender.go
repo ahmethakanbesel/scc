@@ -81,8 +81,8 @@ func New(ctx context.Context, cfg *Config, env run.Env) ([]run.Component, error)
 	breakers := breaker.New(Channels, breakerSettings, rdb, now, onChange) //nolint:contextcheck // the state-change hook has no context
 	refs := delivery.NewRefSigner(cfg.AuthToken)
 	del := delivery.NewDeliverer(store, providerclient.New(cfg.ProviderURL, cfg.ProviderAPIKey, cfg.ProviderTimeout, now),
-		ratelimit.New(rdb, map[string]int{"sms": cfg.RateLimitSMS, "email": cfg.RateLimitEmail}), breakerAdapter{breakers}, refs,
-		delivery.Options{Deadline: cfg.SendDeadline, RetryAfterMax: cfg.RetryAfterMax, MinSnooze: 10 * time.Millisecond}, now)
+		ratelimit.New(rdb, map[string]int{"sms": cfg.RateLimitSMS, "email": cfg.RateLimitEmail}), breakerAdapter{breakers}, seg, refs,
+		delivery.Options{Deadline: cfg.SendDeadline, RetryAfterMax: cfg.RetryAfterMax, MinSnooze: 10 * time.Millisecond, ConsentRecheckAfter: cfg.ConsentRecheckAfter}, now)
 	registerWorkers(runner, fan, del, seg)
 
 	feed := feeder.New(store, feeder.Options{Channels: Channels, Interval: cfg.FeederInterval, Target: cfg.FeederQueueTarget, Quantum: cfg.FeederQuantum},
