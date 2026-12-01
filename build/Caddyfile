@@ -13,6 +13,11 @@
 		}
 	}
 
+	# Public unsubscribe links in emails.
+	handle /u/* {
+		reverse_proxy {$API_UPSTREAM:api:8080}
+	}
+
 	handle {
 		root * /srv
 		try_files {path} /index.html

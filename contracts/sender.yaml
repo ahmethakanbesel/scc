@@ -419,5 +419,5 @@ components:
         event_id: { type: string, maxLength: 128 }
         provider_message_id: { type: string }
         ref: { type: string, maxLength: 512, description: The reference we sent with the message }
-        status: { type: string, enum: [delivered, undelivered, opened, clicked] }
+        status: { type: string, enum: [delivered, undelivered, opened, clicked, opted_out], description: opted_out is an SMS reply with the opt-out keyword }
         at: { type: string, format: date-time }

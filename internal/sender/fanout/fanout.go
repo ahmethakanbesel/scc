@@ -17,6 +17,7 @@ import (
 	"github.com/ahmethakanbesel/smart-campaign-composer/internal/platform/tenant"
 	"github.com/ahmethakanbesel/smart-campaign-composer/internal/sender/delivery"
 	"github.com/ahmethakanbesel/smart-campaign-composer/internal/sender/dispatch"
+	"github.com/ahmethakanbesel/smart-campaign-composer/internal/unsubscribe"
 )
 
 // FreezeJob freezes a dispatch at its start time.
@@ -102,6 +103,9 @@ type Options struct {
 	PollMax       time.Duration
 	FreezeTimeout time.Duration
 	LinkBase      string // short-link domain, e.g. https://s.demo
+	// Email unsubscribe links: <UnsubscribeBase>/u/<signed token>.
+	UnsubscribeBase string
+	UnsubscribeKey  []byte
 }
 
 // Service runs freezing and fan-out.
@@ -185,7 +189,7 @@ func (s *Service) Page(ctx context.Context, t tenant.ID, id uuid.UUID, channel s
 	}
 	msgs := make([]NewMessage, 0, len(page.Members))
 	for _, m := range page.Members {
-		nm, err := s.message(d, channel, m)
+		nm, err := s.message(t.UUID(), d, channel, m)
 		if err != nil {
 			return err
 		}
@@ -205,7 +209,7 @@ func (s *Service) Page(ctx context.Context, t tenant.ID, id uuid.UUID, channel s
 
 var phoneRe = regexp.MustCompile(`^\+[1-9][0-9]{7,14}$`)
 
-func (s *Service) message(d *dispatch.Dispatch, channel string, m Member) (NewMessage, error) {
+func (s *Service) message(tenantID uuid.UUID, d *dispatch.Dispatch, channel string, m Member) (NewMessage, error) {
 	// The id is derived from the dispatch, customer and channel, so a repeated page writes the same row.
 	id := derivedID(d.ID, m.CustomerID, channel)
 	lang := d.LanguageFor(m.Language)
@@ -227,8 +231,12 @@ func (s *Service) message(d *dispatch.Dispatch, channel string, m Member) (NewMe
 	if nm.Status == delivery.Skipped {
 		return nm, nil
 	}
-	code := shortCode(id)
-	r, err := d.Render(channel, lang, nm.Variant, dispatch.FormatVars(lang, m.Variables), s.opts.LinkBase+"/"+code, s.opts.LinkBase+"/u/"+code)
+	unsub := ""
+	if channel == "email" {
+		unsub = s.opts.UnsubscribeBase + "/u/" + unsubscribe.Sign(s.opts.UnsubscribeKey,
+			unsubscribe.Token{Tenant: tenantID, Customer: m.CustomerID, Channel: channel, Campaign: d.CampaignID})
+	}
+	r, err := d.Render(channel, lang, nm.Variant, dispatch.FormatVars(lang, m.Variables), s.opts.LinkBase+"/"+shortCode(id), unsub)
 	nm.Rendered = r
 	return nm, err
 }

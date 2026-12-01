@@ -111,6 +111,8 @@ In the tables below, **Default** is the `dev` value; the **Stage** column lists 
 | `CALLBACK_MAX_AGE` | `5m` | test `1m` | Older signatures are rejected |
 | `CALLBACK_MAX_BODY_BYTES` | `65536` | | |
 | `TRACKING_BASE_URL` | `https://s.demo` | | Short-link domain; fixed length, counts toward the 160 characters |
+| `PUBLIC_BASE_URL` | `http://localhost:8080` | | Where email unsubscribe links point (the web app) |
+| `UNSUBSCRIBE_SIGNING_KEY` | `dev-unsubscribe-key` | prod **required** | Signs email unsubscribe links; same value as the api's |
 | `RATE_LIMIT_SMS_PER_SECOND` | `100` | | |
 | `RATE_LIMIT_EMAIL_PER_SECOND` | `100` | | |
 | `WORKERS_SMS` | `20` | | River workers, `delivery_sms` queue |
@@ -171,7 +173,8 @@ In the tables below, **Default** is the `dev` value; the **Stage** column lists 
 | `MOCK_DELIVERY_DELAY_MAX` | `10s` | `0` | |
 | `MOCK_DELIVERED_RATE` | `0.95` | | |
 | `MOCK_OPEN_RATE` | `0.30` | | |
-| `MOCK_CLICK_RATE` | `0.05` | | |
+| `MOCK_CLICK_RATE` | `0.05` | |
+| `MOCK_SMS_STOP_RATE` | `0.005` | `0` | SMS recipients who reply with the opt-out keyword |
 | `MOCK_VARIANT_SKEW` | `0.2` | `0` | Makes variants perform differently |
 
 Tests that need a specific fault choose it with a request header instead of relying on random rates.

@@ -8,8 +8,10 @@ import (
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
 
+	"github.com/ahmethakanbesel/smart-campaign-composer/internal/platform/jobs"
 	"github.com/ahmethakanbesel/smart-campaign-composer/internal/platform/pg"
 	"github.com/ahmethakanbesel/smart-campaign-composer/internal/platform/tenant"
+	"github.com/ahmethakanbesel/smart-campaign-composer/internal/sender/optout"
 )
 
 // Count is the number of messages in one group.
@@ -182,6 +184,16 @@ func (s *Store) ApplyCallback(ctx context.Context, t tenant.ID, c Callback) (boo
 			return err // unknown message ids fail the foreign key and are reported by the caller
 		}
 		switch c.Status {
+		case "opted_out":
+			// The recipient replied with the opt-out keyword.
+			var customer int64
+			var channel string
+			if err := tx.QueryRow(ctx, `SELECT customer_id, channel FROM messages WHERE id = $1`, c.MessageID).Scan(&customer, &channel); err != nil {
+				return err
+			}
+			added, err := s.suppressTx(ctx, tx, t, uint64(customer), channel, "sms_keyword") //nolint:gosec // ids are positive
+			applied = added
+			return err
 		case "delivered", "undelivered":
 			tag, err = tx.Exec(ctx, `UPDATE messages SET status = $2, delivered_at = CASE WHEN $2 = 'delivered' THEN $3 ELSE delivered_at END,
 				updated_at = now() WHERE id = $1 AND status = 'sent'`, c.MessageID, c.Status, c.At)
@@ -197,11 +209,24 @@ func (s *Store) ApplyCallback(ctx context.Context, t tenant.ID, c Callback) (boo
 	return applied, err
 }
 
-// Suppress records an opt-out, applied before the next provider call.
-func (s *Store) Suppress(ctx context.Context, t tenant.ID, customerID uint64, channel, reason string) error {
-	return s.db.InTenant(ctx, t, func(tx pg.Tx) error {
-		_, err := tx.Exec(ctx, `INSERT INTO suppressions (customer_id, channel, reason) VALUES ($1, $2, $3) ON CONFLICT DO NOTHING`,
-			int64(customerID), channel, reason) //nolint:gosec // ids fit
+// Suppress records an opt-out, applied before the next provider call, and queues the consent change
+// for segmentation in the same transaction. A repeated opt-out changes nothing.
+func (s *Store) Suppress(ctx context.Context, t tenant.ID, customerID uint64, channel, reason string) (bool, error) {
+	var added bool
+	err := s.db.InTenant(ctx, t, func(tx pg.Tx) error {
+		var err error
+		added, err = s.suppressTx(ctx, tx, t, customerID, channel, reason)
 		return err
 	})
+	return added, err
+}
+
+func (s *Store) suppressTx(ctx context.Context, tx pg.Tx, t tenant.ID, customerID uint64, channel, reason string) (bool, error) {
+	tag, err := tx.Exec(ctx, `INSERT INTO suppressions (customer_id, channel, reason) VALUES ($1, $2, $3) ON CONFLICT DO NOTHING`,
+		int64(customerID), channel, reason) //nolint:gosec // ids fit
+	if err != nil || tag.RowsAffected() == 0 {
+		return false, err
+	}
+	return true, s.jobs.InsertTx(ctx, tx, optout.Job{Tenant: t.UUID(), Customer: customerID, Channel: channel, Source: reason, At: time.Now().UTC()}, //nolint:forbidigo // event time
+		jobs.Opts{Queue: optout.Queue, MaxAttempts: 25})
 }

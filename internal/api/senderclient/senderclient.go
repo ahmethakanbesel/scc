@@ -219,3 +219,17 @@ func (c *Client) SetBreaker(ctx context.Context, channel, mode string) (snd.Brea
 	}
 	return *resp.JSON200, nil
 }
+
+// Suppress records an opt-out for a customer and channel.
+func (c *Client) Suppress(ctx context.Context, customer uint64, channel, reason string) error {
+	resp, err := c.api.SuppressWithResponse(ctx, snd.SuppressJSONRequestBody{Suppressions: []snd.Suppression{
+		{CustomerId: customer, Channel: snd.Channel(channel), Reason: reason},
+	}})
+	if err != nil {
+		return err
+	}
+	if resp.JSON200 == nil {
+		return fail(resp.HTTPResponse, resp.Body)
+	}
+	return nil
+}

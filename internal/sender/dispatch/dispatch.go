@@ -207,14 +207,15 @@ type Rendered struct {
 	UnsubscribeLink string `json:"unsubscribe_link"`
 }
 
-// Render fills a piece with the customer's values. Links are per message and have a fixed length,
-// which the length checks counted.
+// Render fills a piece with the customer's values. The tracked link is per message and has a fixed
+// length, which the length checks counted; unsubscribe is the email's signed unsubscribe link (SMS
+// ends with an opt-out keyword instead).
 func (d *Dispatch) Render(channel, language, variant string, vars map[string]string, link, unsubscribe string) (Rendered, error) {
 	fields, ok := d.Pieces[PieceKey(channel, language, variant)]
 	if !ok {
 		return Rendered{}, fmt.Errorf("no content for %s/%s/%s", channel, language, variant)
 	}
-	all := map[string]string{"link": link, "unsubscribe_link": unsubscribe}
+	all := map[string]string{"link": link}
 	for k, v := range vars {
 		all[k] = v
 	}
@@ -234,9 +235,8 @@ func (d *Dispatch) Render(channel, language, variant string, vars map[string]str
 	var err error
 	switch channel {
 	case "sms":
-		body, e1 := render(fields["text"])
-		optOut, e2 := render(personalize.SMSOptOut(language))
-		out.Text, err = body+"\n"+optOut, errors.Join(e1, e2)
+		body, e := render(fields["text"])
+		out.Text, err = body+"\n"+personalize.SMSOptOut(language), e
 	case "email":
 		var parts [5]string
 		var errs []error
@@ -256,5 +256,5 @@ func (d *Dispatch) Render(channel, language, variant string, vars map[string]str
 var MaxLens = map[string]int{
 	"first_name": 20, "last_name": 20, "city": 20, "last_cart_product": 30, "last_cart_price": 16,
 	"cart_item_count": 3, "loyalty_tier": 10, "discount": 4, "coupon_code": 16, "expiry_date": 12,
-	"link": 21, "unsubscribe_link": personalize.UnsubscribeLinkLen,
+	"link": 21,
 }

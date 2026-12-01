@@ -3,6 +3,7 @@ package api
 
 import (
 	"context"
+	"net/http"
 	"sync"
 	"time"
 
@@ -64,7 +65,10 @@ func New(ctx context.Context, cfg *Config, env run.Env) ([]run.Component, error)
 		CookieSecure: cfg.CookieSecure, AllowScenario: env.Stage != config.Prod,
 	}, env.Log)
 
-	server := httpx.NewServer(cfg.HTTPAddr, srv.Handler(), cfg.Server)
+	mux := http.NewServeMux()
+	mux.Handle("/u/", httpapi.NewUnsubscribe(cfg.UnsubscribeSigningKey, sender, cfg.UnsubscribeRatePerMinute, now))
+	mux.Handle("/", srv.Handler())
+	server := httpx.NewServer(cfg.HTTPAddr, mux, cfg.Server)
 	return []run.Component{
 		func(ctx context.Context) error { return httpx.Serve(ctx, server, cfg.ShutdownTimeout) },
 		func(ctx context.Context) error { <-ctx.Done(); db.Close(); return nil },

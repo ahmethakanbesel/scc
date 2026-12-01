@@ -24,6 +24,7 @@ type Config struct {
 	DeliveredRate        float64       `env:"MOCK_DELIVERED_RATE" default:"0.95"`
 	OpenRate             float64       `env:"MOCK_OPEN_RATE" default:"0.30"`
 	ClickRate            float64       `env:"MOCK_CLICK_RATE" default:"0.05"`
+	StopRate             float64       `env:"MOCK_SMS_STOP_RATE" default:"0.005" test:"0" desc:"SMS recipients who reply with the opt-out keyword"`
 	VariantSkew          float64       `env:"MOCK_VARIANT_SKEW" default:"0.2" test:"0" desc:"Makes variants perform differently"`
 	APIKey               string        `env:"PROVIDER_API_KEY" default:"dev-provider-key" desc:"Key the sender must present"`
 }

@@ -16,9 +16,13 @@ import (
 	"github.com/ahmethakanbesel/smart-campaign-composer/internal/platform/internaltoken"
 	"github.com/ahmethakanbesel/smart-campaign-composer/internal/platform/tenant"
 	"github.com/ahmethakanbesel/smart-campaign-composer/internal/sender/fanout"
+	"github.com/ahmethakanbesel/smart-campaign-composer/internal/sender/optout"
 )
 
-var _ fanout.Members = (*Client)(nil)
+var (
+	_ fanout.Members = (*Client)(nil)
+	_ optout.Consent = (*Client)(nil)
+)
 
 // Retry bounds the in-call retries.
 type Retry struct {
@@ -129,4 +133,24 @@ func (c *Client) Page(ctx context.Context, t tenant.ID, id uuid.UUID, channel st
 		return nil
 	})
 	return page, err
+}
+
+// Withdraw records that a customer withdrew consent for a channel. The change id is derived from the
+// opt-out, so a retried job stores it once.
+func (c *Client) Withdraw(ctx context.Context, t tenant.ID, customer uint64, channel, source string, at time.Time) error {
+	ctx = tenant.With(ctx, t)
+	id := uuid.NewSHA1(t.UUID(), []byte(fmt.Sprintf("optout|%d|%s", customer, channel)))
+	key := id.String()
+	return c.do(ctx, func() error {
+		resp, err := c.api.IngestConsentWithResponse(ctx, &seg.IngestConsentParams{IdempotencyKey: &key}, seg.IngestConsentJSONRequestBody{
+			Changes: []seg.ConsentChange{{ChangeId: id, CustomerId: customer, Channel: seg.Channel(channel), Granted: false, Source: &source, ChangedAt: at}},
+		})
+		if err != nil {
+			return err
+		}
+		if resp.JSON200 == nil || resp.JSON200.Retry > 0 {
+			return &statusError{op: "consent", status: resp.StatusCode(), body: string(resp.Body)}
+		}
+		return nil
+	})
 }

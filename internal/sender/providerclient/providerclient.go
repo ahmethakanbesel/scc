@@ -31,15 +31,15 @@ func New(base, apiKey string, timeout time.Duration, now func() time.Time) *Clie
 }
 
 type sendBody struct {
-	Channel     string `json:"channel"`
-	To          string `json:"to"`
-	Subject     string `json:"subject,omitempty"`
-	Preview     string `json:"preview,omitempty"`
-	Text        string `json:"text,omitempty"`
-	HTML        string `json:"html,omitempty"`
-	Unsubscribe string `json:"list_unsubscribe,omitempty"`
-	Ref         string `json:"ref"`
-	Variant     string `json:"variant,omitempty"`
+	Channel string            `json:"channel"`
+	To      string            `json:"to"`
+	Subject string            `json:"subject,omitempty"`
+	Preview string            `json:"preview,omitempty"`
+	Text    string            `json:"text,omitempty"`
+	HTML    string            `json:"html,omitempty"`
+	Headers map[string]string `json:"headers,omitempty"`
+	Ref     string            `json:"ref"`
+	Variant string            `json:"variant,omitempty"`
 }
 
 // Send sends one message.
@@ -47,7 +47,7 @@ func (c *Client) Send(ctx context.Context, req delivery.Request) delivery.Result
 	start := c.now()
 	body, _ := json.Marshal(sendBody{ // plain struct
 		Channel: req.Channel, To: req.To, Subject: req.Subject, Preview: req.Preview, Text: req.Text, HTML: req.HTML,
-		Unsubscribe: req.Unsubscribe, Ref: req.Ref, Variant: req.Variant,
+		Headers: unsubscribeHeaders(req.Unsubscribe), Ref: req.Ref, Variant: req.Variant,
 	})
 	hr, err := http.NewRequestWithContext(ctx, http.MethodPost, c.base+"/v1/messages", bytes.NewReader(body))
 	if err != nil {
@@ -117,4 +117,12 @@ func errorText(err error) string {
 		return "timeout"
 	}
 	return "connection_error"
+}
+
+// unsubscribeHeaders are the one-click unsubscribe headers of RFC 8058 for an email.
+func unsubscribeHeaders(link string) map[string]string {
+	if link == "" {
+		return nil
+	}
+	return map[string]string{"List-Unsubscribe": "<" + link + ">", "List-Unsubscribe-Post": "List-Unsubscribe=One-Click"}
 }

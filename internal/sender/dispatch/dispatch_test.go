@@ -51,11 +51,11 @@ func TestRender(t *testing.T) {
 			dispatch.PieceKey("email", "en", "A"): {"subject": "Hi {{ first_name }}", "preview": "p", "headline": "<b>{{ first_name }}</b>", "body": "One.\n\nTwo.", "button": "Go"},
 		},
 	})
-	sms, err := d.Render("sms", "tr", "A", map[string]string{"first_name": ""}, "https://s.demo/abcdef", "https://s.demo/u/abcdef")
+	sms, err := d.Render("sms", "tr", "A", map[string]string{"first_name": ""}, "https://s.demo/abcdef", "")
 	if err != nil {
 		t.Fatal(err)
 	}
-	if sms.Text != "Merhaba, %30 indirim: https://s.demo/abcdef\nÇıkış: https://s.demo/u/abcdef" || len([]rune(sms.Text)) > 160 {
+	if sms.Text != "Merhaba, %30 indirim: https://s.demo/abcdef\nÇıkış: RET yaz, 3434'e gönder" || len([]rune(sms.Text)) > 160 {
 		t.Errorf("sms = %q", sms.Text)
 	}
 	email, err := d.Render("email", "en", "A", map[string]string{"first_name": "Emma"}, "L", "U")

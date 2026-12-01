@@ -17,6 +17,7 @@ import (
 	"github.com/ahmethakanbesel/smart-campaign-composer/internal/sender/fanout"
 	"github.com/ahmethakanbesel/smart-campaign-composer/internal/sender/feeder"
 	"github.com/ahmethakanbesel/smart-campaign-composer/internal/sender/httpapi"
+	"github.com/ahmethakanbesel/smart-campaign-composer/internal/sender/optout"
 	"github.com/ahmethakanbesel/smart-campaign-composer/internal/sender/pgstore"
 	"github.com/ahmethakanbesel/smart-campaign-composer/internal/sender/providerclient"
 	"github.com/ahmethakanbesel/smart-campaign-composer/internal/sender/ratelimit"
@@ -45,7 +46,7 @@ func New(ctx context.Context, cfg *Config, env run.Env) ([]run.Component, error)
 	runner, err := jobs.New(ctx, cfg.DatabaseURL, int32(cfg.WorkersSMS+cfg.WorkersEmail+cfg.WorkersControl+10), jobs.Config{ //nolint:gosec // small
 		Queues: map[string]int{
 			pgstore.ControlQueue: cfg.WorkersControl, delivery.Queue("sms"): cfg.WorkersSMS, delivery.Queue("email"): cfg.WorkersEmail,
-			"callbacks": cfg.WorkersCallbacks, "maintenance": cfg.WorkersMaintenance,
+			optout.Queue: cfg.WorkersCallbacks, "maintenance": cfg.WorkersMaintenance,
 		},
 		MaxAttempts: cfg.SendMaxAttempts,
 		Backoff: func(attempt int) time.Duration {
@@ -67,6 +68,7 @@ func New(ctx context.Context, cfg *Config, env run.Env) ([]run.Component, error)
 	fan := fanout.NewService(store, seg, fanout.Options{
 		PageSize: cfg.FanoutPageSize, PollBase: cfg.SnapshotPollBase, PollMax: cfg.SnapshotPollMax,
 		FreezeTimeout: 30 * time.Minute, LinkBase: cfg.TrackingBaseURL,
+		UnsubscribeBase: cfg.PublicBaseURL, UnsubscribeKey: []byte(cfg.UnsubscribeSigningKey),
 	}, now)
 
 	breakerSettings := breaker.Settings{
@@ -81,7 +83,7 @@ func New(ctx context.Context, cfg *Config, env run.Env) ([]run.Component, error)
 	del := delivery.NewDeliverer(store, providerclient.New(cfg.ProviderURL, cfg.ProviderAPIKey, cfg.ProviderTimeout, now),
 		ratelimit.New(rdb, map[string]int{"sms": cfg.RateLimitSMS, "email": cfg.RateLimitEmail}), breakerAdapter{breakers}, refs,
 		delivery.Options{Deadline: cfg.SendDeadline, RetryAfterMax: cfg.RetryAfterMax, MinSnooze: 10 * time.Millisecond}, now)
-	registerWorkers(runner, fan, del)
+	registerWorkers(runner, fan, del, seg)
 
 	feed := feeder.New(store, feeder.Options{Channels: Channels, Interval: cfg.FeederInterval, Target: cfg.FeederQueueTarget, Quantum: cfg.FeederQuantum},
 		now, env.Log, env.Registry)

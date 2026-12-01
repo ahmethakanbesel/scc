@@ -506,6 +506,10 @@ part of the Compose setup. See [docs/observability.md](docs/observability.md).
 every variable at its maximum length, including the opt-out text added automatically. SMS segment
 encoding (GSM-7, UCS-2) is not modelled.
 
+The opt-out line is a reply keyword ("Çıkış: RET yaz, 3434'e gönder" / "Reply STOP to opt out"), not a
+link: a signed link doesn't fit the budget. The provider reports the reply as an `opted_out` callback,
+which writes a suppression. Emails carry a signed unsubscribe link instead.
+
 **Why.** The case defines the limit as 160 characters. Counting at maximum length guarantees no recipient
 goes over.
 

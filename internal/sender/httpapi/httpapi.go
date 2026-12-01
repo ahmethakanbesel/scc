@@ -40,14 +40,15 @@ type Options struct {
 
 // Server implements the sender API.
 type Server struct {
-	store    *pgstore.Store
-	breakers *breaker.Set
-	refs     *delivery.RefSigner
-	opts     Options
-	now      func() time.Time
-	log      *slog.Logger
-	rejected *prometheus.CounterVec
-	events   *prometheus.CounterVec
+	store        *pgstore.Store
+	breakers     *breaker.Set
+	refs         *delivery.RefSigner
+	opts         Options
+	now          func() time.Time
+	log          *slog.Logger
+	rejected     *prometheus.CounterVec
+	events       *prometheus.CounterVec
+	unsubscribes *prometheus.CounterVec
 }
 
 // New returns the server.
@@ -56,8 +57,10 @@ func New(store *pgstore.Store, breakers *breaker.Set, refs *delivery.RefSigner, 
 		store: store, breakers: breakers, refs: refs, opts: opts, now: now, log: log,
 		rejected: prometheus.NewCounterVec(prometheus.CounterOpts{Name: "scc_callbacks_rejected_total", Help: "Provider callbacks rejected."}, []string{"reason"}),
 		events:   prometheus.NewCounterVec(prometheus.CounterOpts{Name: "scc_delivery_callbacks_total", Help: "Provider delivery events applied."}, []string{"status"}),
+		unsubscribes: prometheus.NewCounterVec(prometheus.CounterOpts{Name: "scc_unsubscribes_total", Help: "Opt-outs recorded as suppressions."},
+			[]string{"channel", "source"}),
 	}
-	reg.MustRegister(s.rejected, s.events)
+	reg.MustRegister(s.rejected, s.events, s.unsubscribes)
 	return s
 }
 
@@ -246,8 +249,12 @@ func (s *Server) Suppress(ctx context.Context, req api.SuppressRequestObject) (a
 		return nil, err
 	}
 	for _, sp := range req.Body.Suppressions {
-		if err := s.store.Suppress(ctx, t, sp.CustomerId, string(sp.Channel), sp.Reason); err != nil {
+		added, err := s.store.Suppress(ctx, t, sp.CustomerId, string(sp.Channel), sp.Reason)
+		if err != nil {
 			return nil, err
+		}
+		if added {
+			s.unsubscribes.WithLabelValues(string(sp.Channel), sp.Reason).Inc()
 		}
 	}
 	return api.Suppress200JSONResponse{Stored: len(req.Body.Suppressions)}, nil
@@ -324,6 +331,9 @@ func (s *Server) callbacks(w http.ResponseWriter, r *http.Request) {
 		case applied:
 			stored++
 			s.events.WithLabelValues(string(e.Status)).Inc()
+			if e.Status == "opted_out" {
+				s.unsubscribes.WithLabelValues("sms", "sms_keyword").Inc()
+			}
 		default:
 			s.rejected.WithLabelValues("stale_status").Inc()
 		}
