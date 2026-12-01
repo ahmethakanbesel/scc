@@ -83,7 +83,7 @@ func TestConsentIsCheckedAgainAfterLongWaits(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			store := &memStore{
-				msg:  delivery.Message{ID: uuid.New(), Channel: "sms", Contact: "+905550000000", Timezone: "UTC", Status: delivery.Queued, Generation: 1, CreatedAt: now.Add(-tt.age)},
+				msg:  delivery.Message{ID: uuid.New(), Channel: "sms", Contact: "+905550000000", Timezone: "UTC", Status: delivery.Queued, Generation: 1, QueuedAt: now.Add(-tt.age)},
 				disp: dispatch.FromState(dispatch.State{Status: dispatch.Sending}),
 			}
 			provider := &okProvider{}

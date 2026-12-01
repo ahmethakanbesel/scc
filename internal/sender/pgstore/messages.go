@@ -33,9 +33,9 @@ func (s *Store) LoadForDelivery(ctx context.Context, t tenant.ID, id uuid.UUID) 
 		var rendered []byte
 		var customer int64
 		err := tx.QueryRow(ctx, `SELECT id, dispatch_id, customer_id, channel, language, variant, contact, timezone, rendered, status,
-			attempts, generation, created_at FROM messages WHERE id = $1`, id).
+			attempts, generation, queued_at FROM messages WHERE id = $1`, id).
 			Scan(&m.ID, &m.DispatchID, &customer, &m.Channel, &m.Language, &m.Variant, &m.Contact, &m.Timezone, &rendered, &m.Status,
-				&m.Attempts, &m.Generation, &m.CreatedAt)
+				&m.Attempts, &m.Generation, &m.QueuedAt)
 		if errors.Is(err, pgx.ErrNoRows) {
 			return ErrMessageNotFound
 		}
@@ -136,7 +136,7 @@ func (s *Store) Admit(ctx context.Context, t tenant.ID, channel string, n int, n
 		rows, err := tx.Query(ctx, `WITH picked AS MATERIALIZED (
 				SELECT m.id FROM messages m JOIN dispatches d ON d.id = m.dispatch_id
 				WHERE m.channel = $1 AND m.status = 'queued' AND m.admitted_at IS NULL AND d.status = 'sending'
-				ORDER BY m.created_at, m.id LIMIT $2 FOR UPDATE OF m SKIP LOCKED)
+				ORDER BY m.queued_at, m.id LIMIT $2 FOR UPDATE OF m SKIP LOCKED)
 			UPDATE messages SET admitted_at = $3 FROM picked WHERE messages.id = picked.id
 			RETURNING messages.id`, channel, n, now)
 		if err != nil {

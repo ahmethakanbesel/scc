@@ -118,7 +118,7 @@ type Message struct {
 	Status     string
 	Attempts   int
 	Generation int
-	CreatedAt  time.Time
+	QueuedAt   time.Time // when it was created or last retried by hand
 }
 
 // Change is an update to a message.
@@ -236,13 +236,13 @@ func (d *Deliverer) Deliver(ctx context.Context, t tenant.ID, id uuid.UUID, last
 	if suppressed {
 		return Outcome{}, d.finish(ctx, t, m, Change{Status: Skipped, SkipReason: "suppressed"}, now)
 	}
-	if now.Sub(m.CreatedAt) > d.opts.Deadline {
+	if now.Sub(m.QueuedAt) > d.opts.Deadline {
 		return Outcome{}, d.finish(ctx, t, m, Change{Status: Dead, LastError: "deadline"}, now)
 	}
 	if wait := QuietWait(disp.QuietStart, disp.QuietEnd, m.Timezone, now); wait > 0 {
 		return d.wait(ctx, t, m, "quiet_hours", wait, now)
 	}
-	if now.Sub(m.CreatedAt) > d.opts.ConsentRecheckAfter {
+	if now.Sub(m.QueuedAt) > d.opts.ConsentRecheckAfter {
 		ok, err := d.consent.HasConsent(ctx, t, m.CustomerID, m.Channel)
 		if err != nil {
 			// Never send on stale consent: wait until segmentation answers.

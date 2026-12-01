@@ -137,11 +137,12 @@ func (s *Store) Messages(ctx context.Context, t tenant.ID, dispatchID uuid.UUID,
 
 // Retry queues failed and dead messages again. Clearly rejected messages (failed) get a new
 // generation, so the provider sees a new idempotency key; dead ones (unknown outcome) keep theirs.
+// Their queue position and send deadline start over.
 func (s *Store) Retry(ctx context.Context, t tenant.ID, dispatchID uuid.UUID, ids []uuid.UUID) (int, error) {
 	var n int
 	err := s.db.InTenant(ctx, t, func(tx pg.Tx) error {
 		tag, err := tx.Exec(ctx, `UPDATE messages SET status = 'queued', admitted_at = NULL, wait_reason = '', attempts = 0,
-			generation = generation + CASE WHEN status = 'failed' THEN 1 ELSE 0 END, created_at = now(), updated_at = now()
+			generation = generation + CASE WHEN status = 'failed' THEN 1 ELSE 0 END, queued_at = now(), updated_at = now()
 			WHERE dispatch_id = $1 AND id = ANY ($2) AND status IN ('failed', 'dead')`, dispatchID, ids)
 		if err != nil {
 			return err
