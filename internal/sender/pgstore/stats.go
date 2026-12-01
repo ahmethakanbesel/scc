@@ -40,7 +40,7 @@ type Stats struct {
 }
 
 // Stats computes a dispatch's numbers from its messages.
-func (s *Store) Stats(ctx context.Context, t tenant.ID, id uuid.UUID, since time.Time) (Stats, error) {
+func (s *Store) Stats(ctx context.Context, t tenant.ID, id uuid.UUID, window time.Duration) (Stats, error) {
 	var st Stats
 	err := s.db.InTenant(ctx, t, func(tx pg.Tx) error {
 		rows, err := tx.Query(ctx, `SELECT channel, variant, language, status, skip_reason, count(*) FROM messages WHERE dispatch_id = $1
@@ -65,8 +65,10 @@ func (s *Store) Stats(ctx context.Context, t tenant.ID, id uuid.UUID, since time
 		}); err != nil {
 			return err
 		}
+		// The last ten minutes of sending, so a finished send still shows its curve.
 		rows, err = tx.Query(ctx, `SELECT date_trunc('second', sent_at), channel, count(*) FROM messages
-			WHERE dispatch_id = $1 AND sent_at >= $2 GROUP BY 1, 2 ORDER BY 1`, id, since)
+			WHERE dispatch_id = $1 AND sent_at >= (SELECT max(sent_at) FROM messages WHERE dispatch_id = $1) - $2::interval
+			GROUP BY 1, 2 ORDER BY 1`, id, window)
 		if err != nil {
 			return err
 		}

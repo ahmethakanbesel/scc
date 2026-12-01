@@ -348,7 +348,7 @@ func (s *Server) verify(header string, body []byte) string {
 
 func (s *Server) toDispatch(ctx context.Context, t tenant.ID, d *dispatch.Dispatch) (api.Dispatch, error) {
 	st := d.State
-	stats, err := s.store.Stats(ctx, t, st.ID, s.now().Add(-10*time.Minute))
+	stats, err := s.store.Stats(ctx, t, st.ID, 10*time.Minute)
 	if err != nil {
 		return api.Dispatch{}, err
 	}
