@@ -20,7 +20,7 @@ flowchart LR
     segmentation -- produce --> kafka[(Kafka)]
     kafka -- Kafka engine --> ch
 
-    api --- pgapi[(Postgres<br/>db: api)]
+    api --- pgapi[(Postgres<br/>db: api + River)]
     sender --- pgsender[(Postgres<br/>db: sender + River)]
     segmentation --- ch[(ClickHouse)]
     api --- valkey[(Valkey)]
@@ -84,7 +84,12 @@ sequenceDiagram
     participant P as mockprovider
     M->>A: approve (Idempotency-Key)
     M->>A: launch now / at time
-    A->>D: POST /dispatches (key = campaign id, frozen content)
+    Note over A: one transaction: campaign launched + handover job (outbox)
+    A-->>M: 200 launched (handing over)
+    loop River job with backoff until accepted
+        A->>D: POST /dispatches (key = campaign id, frozen content)
+    end
+    A->>A: store dispatch id
     Note over D: at scheduled time (River job)
     D->>S: POST /snapshots (campaign id, rule, as_of)
     S-->>D: 202 running
@@ -197,7 +202,7 @@ requested again by the sender; the fixed `as_of` makes the re-run produce the sa
 | Bad credentials | Systemic error class: dispatch paused, alert shown |
 | Rate limit (100/s per channel) | GCRA limiter in Valkey shared by all workers |
 | One tenant's large send | Feeder admits delivery jobs round robin across tenants into a short ready queue; launch, pause, polling and opt-outs have their own River queues (DECISIONS.md, 36) |
-| Lost work between services | The durable caller (sender's River job) retries idempotent calls |
+| Lost work between services | The durable caller (a River job in the api or sender) retries idempotent calls; launch is written with its handover job in one transaction (DECISIONS.md, 39) |
 | Consent changes | No consent row means no consent; applied when members are read; checked again for messages that waited long; opt-outs written to `suppressions` and applied before the next provider call |
 | LLM failures | SDK network retries; our retries for invalid output; LLM breaker; manual editing |
 | Heavy segment queries | Feature table; read-only user; per-query limits; concurrency limit; cache |
@@ -319,7 +324,7 @@ lists the global tables explicitly; any other table without row-level security f
 | `users` | Email, password hash, UI locale. Global: one person, one login |
 | `memberships`, `roles`, `role_permissions`, `membership_channels` | RBAC per tenant: a user's role and channel permissions in one tenant |
 | `sessions` | Server-side sessions |
-| `campaigns` | Brief, plan (JSONB), status, `version` |
+| `campaigns` | Brief, plan (JSONB), status, dispatch id once handed over, handover error, `version` |
 | `campaign_content` | One row per channel × language × variant, with check results |
 | `approvals` | Who approved which content hash and when |
 | `settings`, `languages` | Fallback language, system time zone, quiet hours; `version` |
@@ -327,6 +332,7 @@ lists the global tables explicitly; any other table without row-level security f
 | `llm_calls` | See [llm.md](llm.md) |
 | `idempotency_keys` | Key, request hash, stored response, expiry |
 | `ingest_keys` | Key id, hash of the secret, scopes, created and last-used times; verified by segmentation through an internal endpoint |
+| `river_*` | River's own tables: the launch handover jobs (queue `outbox`) |
 
 **sender (Postgres)**
 

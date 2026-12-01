@@ -43,6 +43,7 @@ Index:
 36. [Deliveries are admitted round robin across tenants](#36-deliveries-are-admitted-round-robin-across-tenants)
 37. [Event intake goes through Kafka](#37-event-intake-goes-through-kafka)
 38. [Changes in plain language are proposals the marketer accepts](#38-changes-in-plain-language-are-proposals-the-marketer-accepts)
+39. [Launch hands over to the sender through an outbox](#39-launch-hands-over-to-the-sender-through-an-outbox)
 
 ---
 
@@ -823,4 +824,34 @@ anyway).
 - The instruction is data like the brief: requests the catalog can't express go to `unsupported`. The
   current plan and content carry no customer data, so (28) still holds.
 - An accepted content revision keeps `source = llm`; a hand edit afterwards makes it `manual`.
+
+## 39. Launch hands over to the sender through an outbox
+
+**Decision.** Launch saves the campaign as `launched` and inserts a `campaign_handover` River job in
+the same transaction of the api database. The job sends the frozen campaign to the sender's
+`POST /dispatches`, which creates one dispatch per campaign id, and stores the returned dispatch id.
+Temporary failures (network errors, timeouts, 5xx, 429) retry with backoff
+(`OUTBOX_BACKOFF_BASE` … `OUTBOX_BACKOFF_MAX`) up to `OUTBOX_MAX_ATTEMPTS`. A rejection (another 4xx)
+or the last failed attempt stores a `handover_error` code on the campaign. Until the dispatch id is
+set, the live page says the campaign is being handed over to the sender.
+
+**Why.** Launch used to call the sender inside the request and save afterwards. With the sender down,
+launch failed. If the api stopped between the call and the save, a dispatch existed while the campaign
+still looked approved; a second launch was safe because the sender deduplicates, but the state was
+wrong until then. Writing the intent in the same transaction as the state change makes the marketer's
+action one local commit, and the job delivers it at least once.
+
+**Alternatives.** Keep the direct call (simpler, but launch depends on the sender being up at that
+moment). A hand-written outbox table read by a polling goroutine (River already gives transactional
+inserts, leasing, retries with backoff and metrics, and the sender uses it). The unsubscribe page
+through the same outbox (left for later; it still calls the sender directly).
+
+**Consequences.**
+- The api runs a River client on its own database (queue `outbox`); `migrate` creates River's tables.
+  `scc_jobs_queued{queue="outbox"}` shows handovers waiting.
+- An unscheduled campaign's send time is the moment the sender accepts it, and settings (time zone,
+  quiet hours) are read at handover. Both are normally within a second of the click.
+- Pause and cancel appear once the dispatch exists. A campaign whose handover failed for good stays
+  `launched` with the error shown and nothing sent; handing it over again is a manual operation for now.
+- The job runs in the job runner, so it may use `tenant.Trusted` with the tenant from its arguments (32).
 
