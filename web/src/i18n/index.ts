@@ -4,19 +4,21 @@ import tr from './locales/tr.json'
 
 export type Locale = 'tr' | 'en'
 
-const numberFormats = {
+export const numberFormats = {
   tr: { integer: { maximumFractionDigits: 0 }, percent: { style: 'percent', maximumFractionDigits: 1 } },
   en: { integer: { maximumFractionDigits: 0 }, percent: { style: 'percent', maximumFractionDigits: 1 } },
 } as const
 
-const datetimeFormats = {
+export const datetimeFormats = {
   tr: {
     short: { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit', timeZone: 'Europe/Istanbul', timeZoneName: 'short' },
     time: { hour: '2-digit', minute: '2-digit', second: '2-digit', timeZone: 'Europe/Istanbul' },
+    clock: { hour: '2-digit', minute: '2-digit', second: '2-digit', timeZone: 'Europe/Istanbul', timeZoneName: 'short' },
   },
   en: {
     short: { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit', timeZone: 'Europe/Istanbul', timeZoneName: 'short' },
     time: { hour: '2-digit', minute: '2-digit', second: '2-digit', timeZone: 'Europe/Istanbul' },
+    clock: { hour: '2-digit', minute: '2-digit', second: '2-digit', timeZone: 'Europe/Istanbul', timeZoneName: 'short' },
   },
 } as const
 

@@ -4,6 +4,7 @@ import { computed, onMounted, onUnmounted, ref } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { useRoute } from 'vue-router'
 import { api, ApiError, idempotencyKey, type Breaker, type Campaign, type Message } from '../api/client'
+import FailedRecipients from '../components/FailedRecipients.vue'
 import Metric from '../components/Metric.vue'
 import StatusBadge from '../components/StatusBadge.vue'
 import ThroughputChart from '../components/ThroughputChart.vue'
@@ -25,7 +26,6 @@ const toast = useToast()
 const campaign = ref<Campaign | null>(null)
 const dispatch = ref<Dispatch | null>(null)
 const failed = ref<Message[]>([])
-const selected = ref<Set<string>>(new Set())
 const breakers = ref<Breaker[]>([])
 const busy = ref('')
 // Launch hands the campaign to the sender through a job; until it is accepted there is no dispatch
@@ -63,17 +63,39 @@ const variants = computed(() => {
   return Object.values(rows)
 })
 const rate = (a: number, b: number) => (b > 0 ? n(a / b, 'percent') : '—')
+// The retry endpoint takes at most this many ids (contracts/api.yaml).
+const retryMax = 10000
+const retryable = computed(() =>
+  (dispatch.value?.counts ?? []).filter((c) => c.status === 'failed' || c.status === 'dead').reduce((a, c) => a + c.count, 0),
+)
 const finished = computed(() => ['completed', 'cancelled', 'failed'].includes(dispatch.value?.status ?? ''))
 
 function fail(e: unknown) {
   toast.add({ title: t(`error.${e instanceof ApiError ? e.code : 'internal'}`), color: 'error', icon: 'i-lucide-circle-x' })
 }
 
+const listMessages = async (query: string) =>
+  (await api.get<{ messages: Message[] }>(`/t/${tenant}/campaigns/${id}/messages?${query}`)).messages
+
+// Retryable and undelivered messages are loaded apart, so undelivered ones never crowd out the ones
+// that can be retried.
 async function loadFailed() {
   try {
-    failed.value = (await api.get<{ messages: Message[] }>(`/t/${tenant}/campaigns/${id}/messages?status=failed,dead,undelivered&limit=200`)).messages
+    const [retry, lost] = await Promise.all([listMessages('status=failed,dead&limit=200'), listMessages('status=undelivered&limit=200')])
+    failed.value = [...retry, ...lost]
   } catch {
     failed.value = []
+  }
+}
+
+async function retryableIds() {
+  const ids: string[] = []
+  let after = ''
+  for (;;) {
+    const page = await listMessages(`status=failed,dead&limit=1000${after ? `&after=${after}` : ''}`)
+    ids.push(...page.map((m) => m.id))
+    if (page.length < 1000 || ids.length >= retryMax) return ids.slice(0, retryMax)
+    after = page[page.length - 1].id
   }
 }
 async function loadBreakers() {
@@ -112,12 +134,12 @@ async function control(action: 'pause' | 'resume' | 'cancel') {
   }
 }
 
-async function retry() {
+async function retry(target: string[] | 'all') {
   busy.value = 'retry'
   try {
-    const res = await api.post<{ queued: number }>(`/t/${tenant}/campaigns/${id}/messages/retry`, { message_ids: [...selected.value] }, { 'Idempotency-Key': idempotencyKey() })
+    const ids = target === 'all' ? await retryableIds() : target
+    const res = await api.post<{ queued: number }>(`/t/${tenant}/campaigns/${id}/messages/retry`, { message_ids: ids }, { 'Idempotency-Key': idempotencyKey() })
     toast.add({ title: t('live.retried', { n: res.queued }), icon: 'i-lucide-rotate-cw' })
-    selected.value = new Set()
     await loadFailed()
     connect()
   } catch (e) {
@@ -125,13 +147,6 @@ async function retry() {
   } finally {
     busy.value = ''
   }
-}
-
-function toggle(id: string) {
-  const s = new Set(selected.value)
-  if (s.has(id)) s.delete(id)
-  else s.add(id)
-  selected.value = s
 }
 
 async function setBreaker(ch: string, mode: string) {
@@ -211,7 +226,7 @@ onUnmounted(() => source?.close())
         <div class="grid gap-4 xl:grid-cols-[minmax(0,1.6fr)_minmax(0,1fr)]">
           <section class="rounded border border-default bg-default p-4">
             <h2 class="panel-title mb-2">{{ t('live.throughput') }}</h2>
-            <ThroughputChart :points="dispatch.throughput" :channels="channels" />
+            <ThroughputChart :points="dispatch.throughput" :channels="channels" :live="!finished" />
           </section>
           <section class="space-y-4">
             <div class="rounded border border-default bg-default p-4">
@@ -259,35 +274,14 @@ onUnmounted(() => source?.close())
           </table>
         </section>
 
-        <section class="overflow-hidden rounded border border-default bg-default">
-          <div class="flex items-center justify-between px-4 pt-3">
-            <h2 class="panel-title">{{ t('live.failed_recipients') }}</h2>
-            <span class="flex gap-2">
-              <UButton size="xs" variant="ghost" icon="i-lucide-download" :href="`/api/t/${tenant}/campaigns/${id}/messages.csv`" :label="t('live.export')" />
-              <UButton v-if="can(tenant, 'launch')" size="xs" icon="i-lucide-rotate-cw" :disabled="!selected.size" :loading="busy === 'retry'" :label="t('live.retry_selected', { n: selected.size })" @click="retry" />
-            </span>
-          </div>
-          <p v-if="!failed.length" class="px-4 py-3 text-[13px] text-muted">{{ t('live.no_failures') }}</p>
-          <table v-else class="mt-2 w-full text-[13px]">
-            <thead class="bg-muted text-[11px] font-bold uppercase tracking-wider text-toned">
-              <tr>
-                <th class="w-8 px-4 py-2"><span class="sr-only">{{ t('live.select') }}</span></th>
-                <th class="px-4 py-2 text-start">{{ t('live.customer') }}</th><th class="px-4 py-2 text-start">{{ t('live.channel') }}</th>
-                <th class="px-4 py-2 text-start">{{ t('live.status') }}</th><th class="px-4 py-2 text-start">{{ t('live.reason') }}</th>
-                <th class="px-4 py-2 text-end">{{ t('live.attempts') }}</th>
-              </tr>
-            </thead>
-            <tbody>
-              <tr v-for="m in failed" :key="m.id" class="border-t border-default">
-                <td class="px-4 py-2"><UCheckbox :model-value="selected.has(m.id)" :disabled="m.status === 'undelivered'" :aria-label="t('live.select')" @update:model-value="toggle(m.id)" /></td>
-                <td class="num px-4 py-2">{{ m.customer_id }}</td><td class="px-4 py-2">{{ t(`channel.${m.channel}`) }}</td>
-                <td class="px-4 py-2"><StatusBadge kind="message" :value="m.status" size="sm" /></td>
-                <td class="px-4 py-2 font-mono text-[12px]">{{ m.last_error || '—' }}</td>
-                <td class="num px-4 py-2 text-end">{{ m.attempts }}</td>
-              </tr>
-            </tbody>
-          </table>
-        </section>
+        <FailedRecipients
+          :messages="failed"
+          :retryable="retryable"
+          :can-retry="can(tenant, 'launch')"
+          :busy="busy === 'retry'"
+          :export-href="`/api/t/${tenant}/campaigns/${id}/messages.csv`"
+          @retry="retry"
+        />
       </div>
     </template>
   </UDashboardPanel>
