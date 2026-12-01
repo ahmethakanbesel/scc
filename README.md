@@ -4,8 +4,8 @@ A marketer describes a campaign in plain language. Claude turns it into an audie
 a schedule and A/B variants, and writes SMS and email content in every language. The marketer reviews,
 edits and approves. Messages go through a queue to a mock provider, and delivery is tracked live.
 
-> **Status:** design complete, implementation in progress. This README describes the target setup and
-> will be updated as features land. Feature status is tracked in [FEATURES.md](FEATURES.md).
+> **Status:** the main flow works end to end (brief → plan → streamed content → approval → sending →
+> live dashboard). What is still missing is listed under [Not done yet](#not-done-yet).
 
 ## Quick start
 
@@ -16,13 +16,22 @@ cp .env.example .env        # optional: set ANTHROPIC_API_KEY and clear ANTHROPI
 docker compose up
 ```
 
-Open <http://localhost:8080> and sign in as `admin@example.com` / `admin`.
+Open <http://localhost:8080> and sign in. Demo accounts (all data is synthetic):
+
+| Account | Password | Access |
+|---|---|---|
+| `admin@example.com` | `admin` | Admin in both brands, SMS and email |
+| `marketer@example.com` | `marketer` | Marketer; Acme Moda SMS and email, Beta Market email only |
+| `viewer@example.com` | `viewer` | Viewer in Acme Moda |
+
+The seed creates two brands (`acme-moda`, `beta-market`) with 5,000 customers each, events and consent;
+the simulator keeps adding activity and a few opt-outs. Seeded quiet hours are 22:00–09:00 (Istanbul),
+so at night messages wait on the dashboard until morning; change them under Settings.
 
 ```sh
 make test       # unit and integration tests (Docker required for integration tests)
-make lint       # golangci-lint and frontend linters
-make e2e        # end-to-end test against the running stack
-make eval       # LLM evaluation set (mock by default, real Claude with ANTHROPIC_API_KEY)
+make lint       # golangci-lint, config docs check, frontend typecheck and i18n catalogs
+make smoke      # brief → sent messages against the running stack (scripts/smoke.sh)
 ```
 
 ## Demo walkthrough
@@ -35,6 +44,25 @@ make eval       # LLM evaluation set (mock by default, real Claude with ANTHROPI
 4. Approve and launch, now or at a scheduled time.
 5. Watch the live dashboard: retries, 429 handling, quiet hours, the circuit breaker, variant comparison.
 6. Pause and resume; retry or export failed recipients.
+
+## Not done yet
+
+Designed in the docs but not built yet, or built more simply:
+
+- **Ingest keys** for event intake (DECISIONS.md, 34): intake and the simulator use the internal token.
+- **Unsubscribe links**: the links are in every message, but no endpoint serves them yet; opt-outs come
+  from the simulator and go to consent and sender suppressions.
+- **`Idempotency-Key` storage**: the UI sends keys and every state change also has a version check, but
+  the api doesn't store and replay responses yet.
+- **LLM circuit breaker**, the preview cache in Valkey, the consent re-check for messages that waited
+  long, and `llm_calls` retention clean-up.
+- **Evaluation set** (`make eval`) and Playwright end-to-end tests; `make smoke` covers the main path.
+- **Users and roles page**: roles and channel permissions work, but are managed in the seed.
+- **Email body**: edited as plain-text fields, not in a rich-text editor. The live chart is SVG, not
+  ECharts.
+- **Leak tests per endpoint**: row-level security, the schema rules and tenant isolation in ClickHouse
+  are tested; per-endpoint leak tests are not written yet.
+- Some metrics listed in docs/observability.md are not emitted yet.
 
 ## Architecture
 
