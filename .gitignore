@@ -11,7 +11,7 @@ case.txt
 /dist/
 *.test
 *.out
-coverage.*
+/coverage.*
 
 # Frontend
 node_modules/
