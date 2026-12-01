@@ -72,7 +72,8 @@ func (s *Server) Handler(verifier httpx.TokenVerifier, keys *IngestAuth) http.Ha
 			httpx.WriteError(w, http.StatusBadRequest, "invalid_request", map[string]any{"detail": err.Error()})
 		},
 	})
-	internal := httpx.Chain(h, httpx.RequireTenant(verifier))
+	// Our own services (seed, backfills) send bulk loads: they go to the historical lane.
+	internal := httpx.Chain(h, httpx.RequireTenant(verifier), historicalLane)
 	if keys == nil {
 		return internal
 	}
@@ -325,4 +326,10 @@ func deref[T any](p *T) T {
 		return zero
 	}
 	return *p
+}
+
+func historicalLane(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		next.ServeHTTP(w, r.WithContext(ingest.WithLane(r.Context(), ingest.Historical)))
+	})
 }

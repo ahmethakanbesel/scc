@@ -78,6 +78,29 @@ type Summary struct {
 	Clamped int // future timestamps moved to now
 }
 
+// Lane separates live traffic from bulk loads, so a backfill can't delay live events
+// (DECISIONS.md, 37).
+type Lane int
+
+// Lanes.
+const (
+	Live Lane = iota
+	Historical
+)
+
+type laneKey struct{}
+
+// WithLane marks a request's lane; httpapi sets it from how the caller authenticated.
+func WithLane(ctx context.Context, l Lane) context.Context {
+	return context.WithValue(ctx, laneKey{}, l)
+}
+
+// LaneFrom returns the request's lane (Live when unset).
+func LaneFrom(ctx context.Context) Lane {
+	l, _ := ctx.Value(laneKey{}).(Lane)
+	return l
+}
+
 // Writer stores accepted data. token deduplicates a retried request.
 type Writer interface {
 	WriteEvents(ctx context.Context, t tenant.ID, events []Event, token string) error

@@ -18,6 +18,7 @@ import (
 	"github.com/ahmethakanbesel/smart-campaign-composer/internal/segmentation/chstore"
 	"github.com/ahmethakanbesel/smart-campaign-composer/internal/segmentation/httpapi"
 	"github.com/ahmethakanbesel/smart-campaign-composer/internal/segmentation/ingest"
+	"github.com/ahmethakanbesel/smart-campaign-composer/internal/segmentation/kafkastore"
 	"github.com/ahmethakanbesel/smart-campaign-composer/internal/segmentation/previewcache"
 	"github.com/ahmethakanbesel/smart-campaign-composer/internal/segmentation/snapshot"
 )
@@ -57,7 +58,17 @@ func New(ctx context.Context, cfg *Config, env run.Env) ([]run.Component, error)
 		MaxConcurrency: cfg.PreviewMaxConcurrency, Timeout: cfg.PreviewTimeout, CacheTTL: cfg.PreviewCacheTTL, Samples: cfg.PreviewSampleSize,
 	}, now)
 	snapshots := snapshot.NewService(store, cfg.SnapshotMaxConcurrency, 10*time.Minute, now, env.Log)
-	intake := ingest.NewService(store, ingest.Limits{
+	var writer ingest.Writer = store
+	var closeKafka func()
+	if cfg.IngestMode == "kafka" {
+		kw, err := kafkastore.New(cfg.KafkaBrokers, store, cfg.KafkaProduceTimeout, env.Registry)
+		if err != nil {
+			return nil, err
+		}
+		env.Ready("kafka", kw.Ping)
+		writer, closeKafka = kw, kw.Close
+	}
+	intake := ingest.NewService(writer, ingest.Limits{
 		MaxProperties: cfg.IngestMaxProperties, FutureClamp: cfg.IngestFutureClamp, MaxEventAge: cfg.IngestMaxEventAge,
 	}, now)
 	signer := internaltoken.New(cfg.AuthToken, time.Minute, now)
@@ -68,6 +79,12 @@ func New(ctx context.Context, cfg *Config, env run.Env) ([]run.Component, error)
 	return []run.Component{
 		func(ctx context.Context) error { return httpx.Serve(ctx, srv, cfg.ShutdownTimeout) },
 		snapshots.Run,
-		func(ctx context.Context) error { <-ctx.Done(); return errors.Join(store.Close(), rdb.Close()) },
+		func(ctx context.Context) error {
+			<-ctx.Done()
+			if closeKafka != nil {
+				closeKafka()
+			}
+			return errors.Join(store.Close(), rdb.Close())
+		},
 	}, nil
 }

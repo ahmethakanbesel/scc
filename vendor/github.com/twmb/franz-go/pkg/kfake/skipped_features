@@ -1,0 +1,73 @@
+# Skipped Features
+#
+# This file tracks features that were intentionally skipped during the
+# kfake feature gap analysis. These can be revisited in future sessions.
+#
+# ThrottleMillis is omitted globally - kfake does not implement throttling.
+# Writes are immediate (no replication), so TimeoutMillis matters only in
+# CreateTopics, DeleteTopics, CreatePartitions, ElectLeaders, and
+# AlterPartitionAssignments, where a timeout of zero or less answers
+# REQUEST_TIMED_OUT.
+
+## 00_produce
+- ErrorRecords (v8+): Set only for keyless records on a compacted topic; every other check fails the whole batch
+- Timestamp range validation: No client sends unreasonable timestamps in tests
+
+## 01_fetch
+- PreferredReadReplica: Rack-aware replica hints not implemented (KIP-392)
+- Rack: Rack-aware reading not implemented (KIP-392)
+- LastFetchedEpoch/DivergingEpoch: Log truncation detection not implemented
+- SnapshotID: Snapshot fetching not implemented (KIP-630)
+
+## 03_metadata
+- Top-level ErrorCode (v13+): Rebootstrapping signal not needed (KIP-1102)
+
+## 11_join_group, 12_heartbeat, 13_leave_group, 14_sync_group
+- Initial rebalance delay: Skipped - optimization for reducing rebalance churn
+  during rolling restarts, not needed for correctness in tests
+
+## 17_sasl_handshake
+- v0: Not supported (uses implicit auth flow after handshake)
+
+## 18_api_versions
+- ZkMigrationReady: Not implementing ZK migration flag
+
+## 22_init_producer_id
+- CONCURRENT_TRANSACTIONS error: Impossible in kfake's synchronous model
+
+## 23_offset_for_leader_epoch
+- ReplicaID != -1: Only consumer replica ID (-1) supported
+
+## 24_add_partitions_to_txn
+- v4+ Transactions (broker batching): Not implemented
+
+## 32_describe_configs
+- ConfigDocumentation (v3+): Not returning documentation
+- IncludeDocumentation: Request field ignored (no docs to return)
+
+## 35_describe_log_dirs
+- OffsetLag: Always returns 0 (no replication delay tracking)
+- IsFuture: Always returns false (no async replica moves)
+
+## 38-41 Delegation Tokens
+- Not implemented: CreateDelegationToken, RenewDelegationToken, ExpireDelegationToken, DescribeDelegationToken
+- Reason: Adds complexity for marginal testing value; no kgo APIs use these directly
+
+## 48_describe_client_quotas, 49_alter_client_quotas
+- Quota enforcement: Quotas are stored but not enforced (no actual throttling)
+
+## 68_consumer_group_heartbeat (KIP-848)
+- SubscribedTopicRegex: RE2 syntax, not Java RE2J
+- Metadata hash: kfake uses notifyTopicChange() from the cluster run loop
+  instead of hashing metadata. Functionally equivalent for in-process use.
+- Classic members in a consumer group: not supported. A classic join fails
+  with INCONSISTENT_GROUP_PROTOCOL until the consumer group is empty, and
+  then turns the group classic.
+
+## 71_get_telemetry_subscriptions, 72_push_telemetry
+- With no matching CLIENT_METRICS subscription, every metric every 30s;
+  Kafka asks for none every 5 minutes. Telemetry tests need no setup.
+- THROTTLING_QUOTA_EXCEEDED for an early Get or Push: not implemented
+
+## General
+- Tiered storage: Not implemented (KIP-405, KIP-1005)

@@ -1,0 +1,10 @@
+<!-- Kafka connection for the intake topics (DECISIONS.md, 37). The Kafka tables in the segmentation
+     migrations name this collection, so the brokers come from the environment. -->
+<clickhouse>
+  <named_collections>
+    <scc_kafka>
+      <kafka_broker_list from_env="SCC_KAFKA_BROKERS"/>
+      <kafka_format>JSONEachRow</kafka_format>
+    </scc_kafka>
+  </named_collections>
+</clickhouse>

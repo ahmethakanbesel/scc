@@ -69,11 +69,8 @@ In the tables below, **Default** is the `dev` value; the **Stage** column lists 
 | `CLICKHOUSE_MAX_ROWS_TO_READ` | `100000000` | segmentation | Per-query limit |
 | `CLICKHOUSE_MAX_MEMORY_USAGE` | `1GB` | segmentation | Per-query limit |
 | `CLICKHOUSE_ASYNC_INSERT` | `true` | segmentation | In direct mode, intake uses async inserts and waits for them to be stored |
-| `INGEST_MODE` | `kafka` | segmentation | `kafka`: intake appends to Kafka and ClickHouse consumes it; `direct`: intake writes to ClickHouse (DECISIONS.md, 37) |
+| `INGEST_MODE` | `kafka` (test `direct`) | segmentation | `kafka`: intake appends to `scc.events`, `scc.events.historical` and `scc.consent` and ClickHouse consumes them; `direct`: intake writes to ClickHouse (DECISIONS.md, 37) |
 | `KAFKA_BROKERS` | `kafka:9092` | segmentation | Comma-separated |
-| `KAFKA_EVENTS_TOPIC` | `scc.events` | segmentation | Live events |
-| `KAFKA_HISTORICAL_TOPIC` | `scc.events.historical` | segmentation | Seed and backfills |
-| `KAFKA_CONSENT_TOPIC` | `scc.consent` | segmentation | Consent changes |
 | `KAFKA_PARTITIONS` | `6` | segmentation | Partitions per topic when `migrate` creates them |
 | `KAFKA_PRODUCE_TIMEOUT` | `5s` | segmentation | How long intake waits for the brokers before answering `retry` |
 

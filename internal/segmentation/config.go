@@ -1,6 +1,7 @@
 package segmentation
 
 import (
+	"fmt"
 	"time"
 
 	"github.com/ahmethakanbesel/smart-campaign-composer/internal/platform/config"
@@ -22,6 +23,10 @@ type Config struct {
 	ClickHouseMaxRowsToRead    uint64        `env:"CLICKHOUSE_MAX_ROWS_TO_READ" default:"100000000" desc:"Per-query limit"`
 	ClickHouseMaxMemoryUsage   string        `env:"CLICKHOUSE_MAX_MEMORY_USAGE" default:"1GB" desc:"Per-query limit"`
 	ClickHouseAsyncInsert      bool          `env:"CLICKHOUSE_ASYNC_INSERT" default:"true" desc:"Event intake waits for async inserts to be stored"`
+	IngestMode                 string        `env:"INGEST_MODE" default:"kafka" test:"direct" desc:"kafka: intake appends to Kafka and ClickHouse consumes it; direct: intake writes to ClickHouse"`
+	KafkaBrokers               []string      `env:"KAFKA_BROKERS" default:"kafka:9092" envSeparator:"," desc:"Comma-separated"`
+	KafkaPartitions            int32         `env:"KAFKA_PARTITIONS" default:"6" desc:"Partitions per topic when migrate creates them"`
+	KafkaProduceTimeout        time.Duration `env:"KAFKA_PRODUCE_TIMEOUT" default:"5s" desc:"How long intake waits for the brokers before answering retry"`
 
 	PreviewTimeout         time.Duration `env:"PREVIEW_TIMEOUT" default:"5s"`
 	PreviewCacheTTL        time.Duration `env:"PREVIEW_CACHE_TTL" default:"60s" desc:"Cached by rule hash"`
@@ -40,4 +45,12 @@ type Config struct {
 	IngestMaxEventAge      time.Duration `env:"INGEST_MAX_EVENT_AGE" default:"8760h" desc:"Older events are dropped"`
 	IngestKeyCacheTTL      time.Duration `env:"INGEST_KEY_CACHE_TTL" default:"60s"`
 	APIURL                 string        `env:"API_URL" default:"http://api:8080" desc:"Verifies ingest keys"`
+}
+
+// Validate checks values that tags can't express.
+func (c *Config) Validate(_ config.Stage) error {
+	if c.IngestMode != "kafka" && c.IngestMode != "direct" {
+		return fmt.Errorf("INGEST_MODE: %q is not kafka or direct", c.IngestMode)
+	}
+	return nil
 }

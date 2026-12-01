@@ -1,0 +1,20 @@
+package kfake
+
+import (
+	"github.com/twmb/franz-go/pkg/kmsg"
+)
+
+// OffsetDelete: v0
+//
+// Behavior:
+// * Deletes committed offsets for a group
+
+func init() { regKey(47, 0, 0) }
+
+func (c *Cluster) handleOffsetDelete(creq *clientReq) (kmsg.Response, error) {
+	req := creq.kreq.(*kmsg.OffsetDeleteRequest)
+	if err := c.checkReqVersion(req.Key(), req.Version); err != nil {
+		return nil, err
+	}
+	return c.groups.handleOffsetDelete(creq), nil
+}

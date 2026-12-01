@@ -28,9 +28,13 @@ func StartClickHouse(t *testing.T) ClickHouse {
 		testcontainers.WithEnv(map[string]string{
 			"CLICKHOUSE_DB": "scc", "CLICKHOUSE_USER": "admin", "CLICKHOUSE_PASSWORD": "admin",
 			"SCC_WRITER_PASSWORD": "scc", "SCC_READER_PASSWORD": "scc",
+			// No broker in tests: the Kafka tables exist but stay idle; stores write directly.
+			"SCC_KAFKA_BROKERS": "127.0.0.1:1",
 		}),
 		testcontainers.WithFiles(testcontainers.ContainerFile{
 			HostFilePath: filepath.Join(repoRoot(), "build", "clickhouse", "users.xml"), ContainerFilePath: "/etc/clickhouse-server/users.d/scc.xml", FileMode: 0o644,
+		}, testcontainers.ContainerFile{
+			HostFilePath: filepath.Join(repoRoot(), "build", "clickhouse", "kafka.xml"), ContainerFilePath: "/etc/clickhouse-server/config.d/kafka.xml", FileMode: 0o644,
 		}),
 		testcontainers.WithExposedPorts("9000/tcp", "8123/tcp"),
 		testcontainers.WithWaitStrategy(wait.ForHTTP("/ping").WithPort("8123/tcp").WithStartupTimeout(2*time.Minute)),
