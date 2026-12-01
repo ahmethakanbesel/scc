@@ -80,4 +80,6 @@ var (
 	ErrRefused   = errors.New("the model declined the request")
 	ErrTruncated = errors.New("the reply was cut off")
 	ErrInvalid   = errors.New("the reply did not pass the checks")
+	// ErrUnavailable is returned while the LLM's circuit breaker is open.
+	ErrUnavailable = errors.New("the LLM provider is unavailable")
 )

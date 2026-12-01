@@ -103,6 +103,8 @@ func (s *Server) writeError(w http.ResponseWriter, r *http.Request, err error) {
 		httpx.WriteError(w, http.StatusConflict, "not_launched", nil)
 	case errors.As(err, &senderErr):
 		httpx.WriteError(w, senderErr.Status, senderErr.Code, nil)
+	case errors.Is(err, composer.ErrUnavailable):
+		httpx.WriteError(w, http.StatusServiceUnavailable, "llm_unavailable", nil)
 	case errors.Is(err, context.DeadlineExceeded):
 		httpx.WriteError(w, http.StatusGatewayTimeout, "upstream_timeout", nil)
 	default:

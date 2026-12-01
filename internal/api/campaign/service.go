@@ -263,6 +263,7 @@ func (s *Service) Generate(ctx context.Context, t tenant.ID, a Actor, id uuid.UU
 				var setErr error
 				switch {
 				case err != nil && !composer.IsModelError(err):
+					// Provider down or breaker open: the piece can be written again later or by hand.
 					setErr = c.FailPiece(k, composer.Problem{Code: "provider_unavailable", Message: err.Error()}, now)
 				case err != nil && len(res.Pieces) == 0:
 					setErr = c.FailPiece(k, composer.Problem{Code: modelCode(err), Message: err.Error()}, now)

@@ -13,16 +13,19 @@ import (
 	"github.com/ahmethakanbesel/smart-campaign-composer/internal/api/httpapi"
 	"github.com/ahmethakanbesel/smart-campaign-composer/internal/api/ingestkeys"
 	"github.com/ahmethakanbesel/smart-campaign-composer/internal/api/llm/anthropic"
+	"github.com/ahmethakanbesel/smart-campaign-composer/internal/api/llm/guard"
 	"github.com/ahmethakanbesel/smart-campaign-composer/internal/api/llm/recorder"
 	"github.com/ahmethakanbesel/smart-campaign-composer/internal/api/pgstore"
 	"github.com/ahmethakanbesel/smart-campaign-composer/internal/api/segclient"
 	"github.com/ahmethakanbesel/smart-campaign-composer/internal/api/senderclient"
 	"github.com/ahmethakanbesel/smart-campaign-composer/internal/api/settings"
+	"github.com/ahmethakanbesel/smart-campaign-composer/internal/platform/breaker"
 	"github.com/ahmethakanbesel/smart-campaign-composer/internal/platform/config"
 	"github.com/ahmethakanbesel/smart-campaign-composer/internal/platform/httpx"
 	"github.com/ahmethakanbesel/smart-campaign-composer/internal/platform/internaltoken"
 	"github.com/ahmethakanbesel/smart-campaign-composer/internal/platform/pg"
 	"github.com/ahmethakanbesel/smart-campaign-composer/internal/platform/run"
+	"github.com/ahmethakanbesel/smart-campaign-composer/internal/platform/valkey"
 )
 
 // New builds the service's components.
@@ -39,10 +42,21 @@ func New(ctx context.Context, cfg *Config, env run.Env) ([]run.Component, error)
 	if err != nil {
 		return nil, err
 	}
-	llm := recorder.New(anthropic.New(anthropic.Options{
+	rdb, err := valkey.Open(cfg.URL)
+	if err != nil {
+		return nil, err
+	}
+	env.Ready("valkey", valkey.Ping(rdb))
+	breakers := breaker.New([]string{guard.Name}, breaker.Settings{ //nolint:contextcheck // the state-change hook has no context
+		ConsecutiveFailures: cfg.ConsecutiveFailures, FailureRatio: cfg.FailureRatio, MinRequests: cfg.MinRequests,
+		OpenTimeout: cfg.OpenTimeout, HalfOpenRequests: cfg.HalfOpenRequests, Shared: cfg.Shared, StateTTL: cfg.StateTTL, LockTTL: cfg.LockTTL,
+	}, rdb, now, func(name, from, to string) {
+		env.Log.WarnContext(ctx, "circuit breaker changed", "breaker", name, "from", from, "to", to)
+	})
+	llm := guard.New(recorder.New(anthropic.New(anthropic.Options{
 		APIKey: cfg.AnthropicAPIKey, BaseURL: cfg.AnthropicBaseURL, MaxRetries: cfg.LLMSDKMaxRetries,
 		Timeout: cfg.LLMTimeout, Fallbacks: cfg.LLMFallbacks,
-	}, now), db, cfg.LLMProvider, env.Registry, env.Log)
+	}, now), db, cfg.LLMProvider, env.Registry, env.Log), breakers)
 	comp := &lazyComposer{build: func(ctx context.Context) (*composer.Composer, error) {
 		cat, err := seg.Catalog(ctx)
 		if err != nil {
@@ -75,7 +89,7 @@ func New(ctx context.Context, cfg *Config, env run.Env) ([]run.Component, error)
 	server := httpx.NewServer(cfg.HTTPAddr, mux, cfg.Server)
 	return []run.Component{
 		func(ctx context.Context) error { return httpx.Serve(ctx, server, cfg.ShutdownTimeout) },
-		func(ctx context.Context) error { <-ctx.Done(); db.Close(); return nil },
+		func(ctx context.Context) error { <-ctx.Done(); db.Close(); return rdb.Close() },
 	}, nil
 }
 

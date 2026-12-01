@@ -45,7 +45,8 @@
     "provider_unavailable": "Yapay zekâ sağlayıcısına ulaşılamıyor.",
     "breaker_store_unavailable": "Devre kesici ayarlarına ulaşılamıyor.",
     "preview_busy": "Aynı anda çok fazla önizleme var. Tekrar dene.",
-    "too_large": "Çok büyük."
+    "too_large": "Çok büyük.",
+    "llm_unavailable": "Yapay zekâ sağlayıcısı şu anda cevap vermiyor. Bir dakika sonra tekrar dene ya da içeriği elle yaz."
   },
   "campaigns": {
     "title": "Kampanyalar",

@@ -45,7 +45,8 @@
     "provider_unavailable": "The AI provider is unavailable.",
     "breaker_store_unavailable": "Breaker settings are unavailable.",
     "preview_busy": "Too many previews are running. Try again.",
-    "too_large": "Too large."
+    "too_large": "Too large.",
+    "llm_unavailable": "The AI provider is not answering right now. Try again in a minute, or write the content by hand."
   },
   "campaigns": {
     "title": "Campaigns",
