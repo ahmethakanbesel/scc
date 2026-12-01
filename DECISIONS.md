@@ -44,6 +44,7 @@ Index:
 37. [Event intake goes through Kafka](#37-event-intake-goes-through-kafka)
 38. [Changes in plain language are proposals the marketer accepts](#38-changes-in-plain-language-are-proposals-the-marketer-accepts)
 39. [Launch hands over to the sender through an outbox](#39-launch-hands-over-to-the-sender-through-an-outbox)
+40. [City is free text, matched ignoring case and accents](#40-city-is-free-text-matched-ignoring-case-and-accents)
 
 ---
 
@@ -613,9 +614,9 @@ out of the API means one translation surface, and codes are stable for tests and
 
 **Alternatives.** English-only UI (rejected: the primary users work in Turkish). Translating on the
 server with `Accept-Language` (two places to translate, and cached responses vary by language).
-
 `@intlify/eslint-plugin-vue-i18n` for the raw-text rule (it would bring in ESLint for one rule; Vue's
 own template parser does the same check in a short script).
+
 **Consequences.** `bun run lint` runs two checks: `web/scripts/check-raw-text.ts` rejects text nodes and
 user-facing attributes (`label`, `placeholder`, `title`, `aria-label`, …) that contain letters, and
 `web/scripts/check-i18n.ts` fails when a key exists in one catalog but not the other. Internal LLM retry messages stay in English; they are never shown to users.

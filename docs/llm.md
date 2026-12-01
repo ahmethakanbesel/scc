@@ -8,9 +8,9 @@ decides.
 
 | Call | Prompt | Input | Output | Streaming |
 |---|---|---|---|---|
-| Plan extraction | `prompts/plan_extraction/v1` | Brief, current time and time zone, allowed channels, enabled languages | Campaign plan JSON | No |
+| Plan extraction | `prompts/plan_extraction/v2` | Brief, current time and time zone, allowed channels, enabled languages | Campaign plan JSON | No |
 | Content generation | `prompts/content_generation/v1` | Plan (tone, variables, angle), language, channels, allowed placeholders, limits | Content JSON for one language × variant | Yes |
-| Plan revision | `prompts/plan_revision/v1` | Current plan JSON, the marketer's instruction, time, allowed channels, enabled languages | `{plan, changes}` | No |
+| Plan revision | `prompts/plan_revision/v2` | Current plan JSON, the marketer's instruction, time, allowed channels, enabled languages | `{plan, changes}` | No |
 | Content revision | `prompts/content_revision/v1` | The content-generation input plus the current content and the instruction | Content JSON for one language × variant | Yes |
 
 Revisions only propose: nothing is saved until the marketer accepts (DECISIONS.md, 38). A revised plan
@@ -41,7 +41,7 @@ evaluation set's valid-output rate and plan match don't drop.
 
 ```
 prompts/
-├── embed.go                         # package prompts: embeds every version
+├── prompts.go                       # package prompts: embeds every version, Load(id, version)
 ├── plan_extraction/v1/, v2/         # v2: city is free text (DECISIONS.md, 40)
 │   ├── system.md                    # rules; {{catalog}} and {{schema}} slots
 │   └── examples/*.json              # worked examples, one with an unsupported request
