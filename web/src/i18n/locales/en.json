@@ -232,7 +232,8 @@
     "content_stale": "The plan changed after this content was written. Write it again before approving.",
     "rewrite_all": "Write everything again",
     "write_all": "Write the content",
-    "rewrite": "Write again"
+    "rewrite": "Write again",
+    "variants": "Variants"
   },
   "piece": {
     "edited": "Edited by hand",
@@ -366,5 +367,26 @@
     "underline": "Underline",
     "bullets": "Bulleted list",
     "numbers": "Numbered list"
+  },
+  "revise": {
+    "instruction": "What should change?",
+    "propose": "Propose",
+    "plan_title": "Change the plan",
+    "plan_placeholder": "For example: add Ankara, make the discount 40%, add a third variant aimed at loyalty",
+    "content_placeholder": "For example: make the SMS more urgent, mention free shipping",
+    "content_scope": "Which content to change",
+    "scope_all": "All languages and variants",
+    "proposal": "Claude's proposal",
+    "proposed_content": "Claude's proposal",
+    "accept": "Accept",
+    "discard": "Discard",
+    "before": "Now",
+    "after": "Proposed",
+    "reach": "Matching customers",
+    "no_change": "Nothing in the plan changed.",
+    "effect_all": "Accepting marks all content out of date: tone or campaign values change the text.",
+    "effect_some": "Accepting marks the content of variants with a new angle out of date.",
+    "effect_new": "Accepting keeps the written content; new variants or channels still need writing.",
+    "effect_none": "Accepting keeps the written content as it is."
   }
 }

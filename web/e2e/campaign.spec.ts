@@ -29,6 +29,21 @@ test('brief to live sending', async ({ page, request }) => {
   await expect(page.getByRole('button', { name: 'Approve' })).toBeVisible({ timeout: 60_000 })
   await expect(page.getByText('Passes checks').first()).toBeVisible()
 
+  // A plain-language change to the audience only: the written content stays valid (DECISIONS.md, 38).
+  await page.getByRole('textbox', { name: 'What should change?' }).first().fill("Ankara'yı da ekle")
+  await page.getByRole('button', { name: 'Propose' }).first().click()
+  await expect(page.getByText('Accepting keeps the written content as it is.')).toBeVisible({ timeout: 30_000 })
+  await page.getByRole('button', { name: 'Accept' }).click()
+  await expect(page.getByText('Ankara').first()).toBeVisible()
+  await expect(page.getByRole('button', { name: 'Approve' })).toBeVisible()
+
+  // A content change, accepted for the first proposal.
+  await page.getByRole('textbox', { name: 'What should change?' }).last().fill('Ücretsiz kargoyu da belirt')
+  await page.getByRole('button', { name: 'Propose' }).last().click()
+  await page.getByRole('button', { name: 'Accept' }).first().click({ timeout: 60_000 })
+  await expect(page.getByText(/ücretsiz kargo/i).first()).toBeVisible()
+  await expect(page.getByRole('button', { name: 'Approve' })).toBeVisible()
+
   await page.getByRole('button', { name: 'Approve' }).click()
   await page.getByRole('button', { name: 'Launch now' }).click()
   await expect(page).toHaveURL(/\/live$/)

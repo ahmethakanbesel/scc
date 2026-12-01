@@ -232,7 +232,8 @@
     "content_stale": "Bu içerik yazıldıktan sonra plan değişti. Onaylamadan önce yeniden yazdır.",
     "rewrite_all": "Hepsini yeniden yaz",
     "write_all": "İçeriği yaz",
-    "rewrite": "Yeniden yaz"
+    "rewrite": "Yeniden yaz",
+    "variants": "Varyantlar"
   },
   "piece": {
     "edited": "Elle düzenlendi",
@@ -366,5 +367,26 @@
     "underline": "Altı çizili",
     "bullets": "Madde işaretli liste",
     "numbers": "Numaralı liste"
+  },
+  "revise": {
+    "instruction": "Ne değişsin?",
+    "propose": "Öner",
+    "plan_title": "Planı değiştir",
+    "plan_placeholder": "Örneğin: Ankara'yı da ekle, indirim %40 olsun, sadakat odaklı üçüncü bir varyant ekle",
+    "content_placeholder": "Örneğin: SMS daha acil olsun, ücretsiz kargoyu belirt",
+    "content_scope": "Hangi içerik değişsin",
+    "scope_all": "Tüm diller ve varyantlar",
+    "proposal": "Claude'un önerisi",
+    "proposed_content": "Claude'un önerisi",
+    "accept": "Kabul et",
+    "discard": "Vazgeç",
+    "before": "Şimdi",
+    "after": "Önerilen",
+    "reach": "Eşleşen müşteri",
+    "no_change": "Planda bir şey değişmedi.",
+    "effect_all": "Kabul edersen tüm içerik eskir: ton veya kampanya değerleri metni değiştirir.",
+    "effect_some": "Kabul edersen açısı değişen varyantların içeriği eskir.",
+    "effect_new": "Kabul edersen yazılmış içerik korunur; yeni varyant veya kanallar için yazılması gerekir.",
+    "effect_none": "Kabul edersen yazılmış içerik olduğu gibi kalır."
   }
 }

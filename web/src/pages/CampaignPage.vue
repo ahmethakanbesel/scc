@@ -3,9 +3,11 @@ import { useToast } from '@nuxt/ui/composables'
 import { computed, onMounted, reactive, ref } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { useRoute, useRouter } from 'vue-router'
-import { api, ApiError, idempotencyKey, postStream, type Campaign, type Piece, type Problem, type Reach } from '../api/client'
+import { api, ApiError, idempotencyKey, postStream, type Campaign, type Piece, type PlanRevision, type Problem, type Reach } from '../api/client'
 import PieceCard from '../components/PieceCard.vue'
+import PlanProposal from '../components/PlanProposal.vue'
 import ProblemList from '../components/ProblemList.vue'
+import RevisionBox from '../components/RevisionBox.vue'
 import RuleView from '../components/RuleView.vue'
 import StatusBadge from '../components/StatusBadge.vue'
 import { can } from '../session'
@@ -27,7 +29,20 @@ const ruleText = ref('')
 const planProblems = ref<Problem[]>([])
 const busy = ref('')
 
+// Plain-language revisions (DECISIONS.md, 38): proposals only, saved when accepted.
+const planBox = ref<InstanceType<typeof RevisionBox> | null>(null)
+const contentBox = ref<InstanceType<typeof RevisionBox> | null>(null)
+const planProposal = ref<PlanRevision | null>(null)
+const proposalReach = ref<Reach | null>(null)
+const revisingContent = ref(false)
+const contentScope = ref('all')
+const proposals = reactive<Record<string, { pieces: Piece[]; code?: string }>>({})
+
 const writable = computed(() => can(tenant, 'write') && campaign.value && ['draft', 'ready', 'approved'].includes(campaign.value.status))
+const scopeItems = computed(() => [
+  { label: t('revise.scope_all'), value: 'all' },
+  ...rows.value.map((r) => ({ label: `${r.lang.toUpperCase()} · ${t('campaign.variant', { key: r.variant.key })}`, value: `${r.lang}|${r.variant.key}` })),
+])
 const rows = computed(() => {
   const c = campaign.value
   if (!c?.plan) return []
@@ -115,6 +130,80 @@ async function generate(only?: { language: string; variant: string }) {
     fail(e)
   } finally {
     generating.value = false
+  }
+}
+
+async function proposePlan(instruction: string) {
+  busy.value = 'revise_plan'
+  planProposal.value = null
+  proposalReach.value = null
+  try {
+    planProposal.value = await api.post<PlanRevision>(`/t/${tenant}/campaigns/${id}/plan/revise`, { instruction })
+    if (JSON.stringify(planProposal.value.plan.segment) !== JSON.stringify(campaign.value?.plan?.segment)) {
+      api.post<Reach>(`/t/${tenant}/preview`, { rule: planProposal.value.plan.segment }).then((r) => (proposalReach.value = r), () => {})
+    }
+  } catch (e) {
+    fail(e)
+  } finally {
+    busy.value = ''
+  }
+}
+
+async function acceptPlan() {
+  busy.value = 'accept_plan'
+  try {
+    campaign.value = await api.put<Campaign>(`/t/${tenant}/campaigns/${id}/plan`, { plan: planProposal.value!.plan, version: campaign.value!.version })
+    planProposal.value = null
+    planBox.value?.clear()
+    if (proposalReach.value) reach.value = proposalReach.value
+    else void preview()
+  } catch (e) {
+    fail(e)
+    await load()
+  } finally {
+    busy.value = ''
+  }
+}
+
+async function proposeContent(instruction: string) {
+  revisingContent.value = true
+  for (const k of Object.keys(proposals)) delete proposals[k]
+  const [language, variant] = contentScope.value.split('|')
+  try {
+    await postStream(`/t/${tenant}/campaigns/${id}/content/revise`, { instruction, only: variant ? [{ language, variant }] : [] }, (event, data) => {
+      const key = `${data.language}|${data.variant}`
+      if (event === 'piece_started') streams[key] = ''
+      else if (event === 'delta') streams[key] = (streams[key] ?? '') + data.text
+      else if (event === 'proposal') {
+        proposals[key] = { pieces: data.pieces, code: data.code }
+        delete streams[key]
+      } else if (event === 'error') fail(new ApiError(500, data.code))
+    })
+    contentBox.value?.clear()
+  } catch (e) {
+    fail(e)
+  } finally {
+    revisingContent.value = false
+  }
+}
+
+// Accepting saves each proposed piece through the normal edit, marked as Claude's writing.
+async function acceptContent(key: string) {
+  busy.value = `accept|${key}`
+  try {
+    for (const p of proposals[key]!.pieces) {
+      campaign.value = await api.put<Campaign>(`/t/${tenant}/campaigns/${id}/content/${p.channel}/${p.language}/${p.variant}`, {
+        fields: p.fields,
+        version: campaign.value!.version,
+        from_revision: true,
+      })
+    }
+    delete proposals[key]
+  } catch (e) {
+    fail(e)
+    await load()
+  } finally {
+    busy.value = ''
   }
 }
 
@@ -237,6 +326,16 @@ onMounted(load)
           </section>
         </div>
 
+        <section v-if="campaign.plan && writable" class="space-y-3 rounded border border-default bg-default p-5">
+          <h2 class="panel-title">{{ t('revise.plan_title') }}</h2>
+          <RevisionBox ref="planBox" :placeholder="t('revise.plan_placeholder')" :busy="busy === 'revise_plan'" @submit="proposePlan" />
+          <PlanProposal
+            v-if="planProposal" :before="campaign.plan" :after="planProposal.plan" :changes="planProposal.changes"
+            :reach-before="reach" :reach-after="proposalReach" :busy="busy === 'accept_plan'"
+            @accept="acceptPlan" @discard="planProposal = null"
+          />
+        </section>
+
         <section v-if="campaign.plan" class="rounded border border-default bg-default">
           <div class="flex items-center justify-between border-b border-default px-5 py-3">
             <div>
@@ -244,6 +343,10 @@ onMounted(load)
               <p v-if="campaign.content_stale" class="mt-1 text-[12px] text-warning">{{ t('campaign.content_stale') }}</p>
             </div>
             <UButton v-if="writable" icon="i-lucide-sparkles" :loading="generating" :label="campaign.pieces.some((p) => p.status !== 'pending') ? t('campaign.rewrite_all') : t('campaign.write_all')" @click="generate()" />
+          </div>
+          <div v-if="writable && campaign.pieces.some((p) => Object.keys(p.fields).length)" class="flex flex-wrap items-start gap-2 border-b border-default px-5 py-3">
+            <USelect v-model="contentScope" :items="scopeItems" class="w-48" :aria-label="t('revise.content_scope')" />
+            <RevisionBox ref="contentBox" class="min-w-64 flex-1" :placeholder="t('revise.content_placeholder')" :busy="revisingContent" @submit="proposeContent" />
           </div>
           <div class="divide-y divide-default">
             <div v-for="row in rows" :key="row.lang + row.variant.key" class="p-5">
@@ -256,6 +359,19 @@ onMounted(load)
               </div>
               <div class="grid gap-3 lg:grid-cols-2">
                 <PieceCard v-for="p in row.pieces" :key="p.channel" :piece="p" :editable="!!writable" @save="(f) => savePiece(p, f)" />
+              </div>
+              <div v-if="proposals[`${row.lang}|${row.variant.key}`]" class="mt-3 rounded border border-primary/40 bg-primary/5 p-3" aria-live="polite">
+                <div class="mb-2 flex items-center justify-between gap-2">
+                  <h4 class="panel-title flex items-center gap-1.5"><UIcon name="i-lucide-sparkles" class="size-3.5" />{{ t('revise.proposed_content') }}</h4>
+                  <div v-if="proposals[`${row.lang}|${row.variant.key}`]!.pieces.length" class="flex gap-2">
+                    <UButton size="xs" icon="i-lucide-check" :loading="busy === `accept|${row.lang}|${row.variant.key}`" :label="t('revise.accept')" @click="acceptContent(`${row.lang}|${row.variant.key}`)" />
+                    <UButton size="xs" variant="ghost" color="neutral" :label="t('revise.discard')" @click="delete proposals[`${row.lang}|${row.variant.key}`]" />
+                  </div>
+                </div>
+                <p v-if="proposals[`${row.lang}|${row.variant.key}`]!.code" class="text-[13px] text-error" role="alert">{{ t(`error.${proposals[`${row.lang}|${row.variant.key}`]!.code}`) }}</p>
+                <div class="grid gap-3 lg:grid-cols-2">
+                  <PieceCard v-for="p in proposals[`${row.lang}|${row.variant.key}`]!.pieces" :key="p.channel" :piece="p" :editable="false" />
+                </div>
               </div>
             </div>
           </div>
