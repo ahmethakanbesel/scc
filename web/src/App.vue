@@ -4,7 +4,7 @@ import { computed } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { useRoute, useRouter } from 'vue-router'
 import { api } from './api/client'
-import { setLocale, type Locale } from './i18n'
+import { setLocale, uiLocales, type Locale } from './i18n'
 import { can, session } from './session'
 
 const { t, locale } = useI18n()
@@ -39,7 +39,7 @@ async function logout() {
 </script>
 
 <template>
-  <UApp :tooltip="{ delayDuration: 200 }" :locale="undefined">
+  <UApp :tooltip="{ delayDuration: 200 }" :locale="uiLocales[locale as Locale]">
     <RouterView v-if="!session.me || !tenant" />
     <UDashboardGroup v-else unit="rem" :persistent="false">
       <UDashboardSidebar

@@ -1,8 +1,12 @@
+import { en as uiEn, tr as uiTr } from '@nuxt/ui/locale'
 import { createI18n } from 'vue-i18n'
 import en from './locales/en.json'
 import tr from './locales/tr.json'
 
 export type Locale = 'tr' | 'en'
+
+// Nuxt UI's own texts (sidebar toggle, close buttons, empty states) follow the app's locale.
+export const uiLocales = { tr: uiTr, en: uiEn }
 
 export const numberFormats = {
   tr: { integer: { maximumFractionDigits: 0 }, percent: { style: 'percent', maximumFractionDigits: 1 } },
