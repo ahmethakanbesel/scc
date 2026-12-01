@@ -66,7 +66,7 @@ func planReply(msg, scenario string, retry bool) string {
 		days, _ = strconv.Atoi(m[1])
 	}
 	cart := contains(b, "sepet", "cart")
-	notBought := contains(b, "yapmayan", "almayan", "didn't buy", "did not buy", "without buying", "not purchased", "yapmamis")
+	notBought := contains(b, "yapmayan", "almayan", "didn't buy", "did not buy", "without buying", "not purchased", "haven't purchased", "have not purchased", "yapmamis")
 	switch {
 	case cart:
 		conds = append(conds, map[string]any{"field": "last_cart_add_at", "operator": "within_last", "value": map[string]any{"amount": days, "unit": "day"}})
