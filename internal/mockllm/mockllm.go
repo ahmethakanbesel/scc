@@ -11,8 +11,8 @@ import (
 )
 
 // New builds the service's components.
-func New(_ context.Context, cfg *Config, _ run.Env) ([]run.Component, error) {
-	srv := httpx.NewServer(cfg.HTTPAddr, NewServer(cfg).Handler(), cfg.Server)
+func New(_ context.Context, cfg *Config, env run.Env) ([]run.Component, error) {
+	srv := httpx.NewServer(cfg.HTTPAddr, httpx.Instrument(env.Registry, NewServer(cfg).Handler()), cfg.Server)
 	srv.WriteTimeout = 0 // streams and the slow scenario outlive the default
 	return []run.Component{
 		func(ctx context.Context) error { return httpx.Serve(ctx, srv, cfg.ShutdownTimeout) },

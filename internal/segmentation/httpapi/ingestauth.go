@@ -34,6 +34,7 @@ type IngestAuth struct {
 	mu       sync.Mutex
 	cache    map[string]cachedKey // by the key's hash
 	failures map[string]*rate.Limiter
+	metrics  *Metrics
 }
 
 type cachedKey struct {
@@ -43,8 +44,8 @@ type cachedKey struct {
 }
 
 // NewIngestAuth returns the middleware's state.
-func NewIngestAuth(apiURL string, signer *internaltoken.Signer, limiter *redis_rate.Limiter, perSecond int, cacheTTL time.Duration, now func() time.Time) *IngestAuth {
-	return &IngestAuth{
+func NewIngestAuth(apiURL string, signer *internaltoken.Signer, limiter *redis_rate.Limiter, perSecond int, cacheTTL time.Duration, now func() time.Time, metrics *Metrics) *IngestAuth {
+	return &IngestAuth{metrics: metrics,
 		apiURL: apiURL, signer: signer, http: &http.Client{Timeout: 3 * time.Second}, limiter: limiter, perSec: perSecond,
 		cacheTTL: cacheTTL, now: now, cache: map[string]cachedKey{}, failures: map[string]*rate.Limiter{},
 	}
@@ -59,6 +60,7 @@ func (a *IngestAuth) Wrap(next, fallback http.Handler) http.Handler {
 			return
 		}
 		if !a.allowAttempt(r) {
+			a.metrics.authFailed("too_many_failed_attempts")
 			w.Header().Set("Retry-After", "60")
 			httpx.WriteError(w, http.StatusTooManyRequests, "too_many_failed_attempts", nil)
 			return
@@ -66,12 +68,14 @@ func (a *IngestAuth) Wrap(next, fallback http.Handler) http.Handler {
 		t, keyID, err := a.verify(r.Context(), key)
 		if err != nil {
 			a.failed(r)
+			a.metrics.authFailed("invalid_key")
 			httpx.WriteError(w, http.StatusUnauthorized, "invalid_ingest_key", nil)
 			return
 		}
 		if a.limiter != nil {
 			res, err := a.limiter.Allow(r.Context(), "scc:ingest:"+keyID, redis_rate.PerSecond(a.perSec))
 			if err == nil && res.Allowed == 0 {
+				a.metrics.authFailed("rate_limited")
 				w.Header().Set("Retry-After", strconv.Itoa(max(int(res.RetryAfter.Seconds()+0.999), 1)))
 				httpx.WriteError(w, http.StatusTooManyRequests, "rate_limited", nil)
 				return

@@ -52,14 +52,15 @@ type Server struct {
 	keys      *ingestkeys.Service
 	members   *members.Service
 	idem      *Idempotency
+	metrics   *Metrics
 	audit     campaign.Auditor
 	opts      Options
 	log       *slog.Logger
 }
 
 // New returns the server.
-func New(a *auth.Service, c *campaign.Service, s *settings.Service, seg Segmentation, sender Sender, keys *ingestkeys.Service, mem *members.Service, idem *Idempotency, audit campaign.Auditor, opts Options, log *slog.Logger) *Server {
-	return &Server{auth: a, campaigns: c, settings: s, seg: seg, sender: sender, keys: keys, members: mem, idem: idem, audit: audit, opts: opts, log: log}
+func New(a *auth.Service, c *campaign.Service, s *settings.Service, seg Segmentation, sender Sender, keys *ingestkeys.Service, mem *members.Service, idem *Idempotency, metrics *Metrics, audit campaign.Auditor, opts Options, log *slog.Logger) *Server {
+	return &Server{auth: a, campaigns: c, settings: s, seg: seg, sender: sender, keys: keys, members: mem, idem: idem, metrics: metrics, audit: audit, opts: opts, log: log}
 }
 
 // Handler returns the HTTP handler.
@@ -102,6 +103,11 @@ func (s *Server) writeError(w http.ResponseWriter, r *http.Request, err error) {
 	case errors.Is(err, members.ErrInvalid):
 		httpx.WriteError(w, http.StatusUnprocessableEntity, "member_invalid", nil)
 	case errors.Is(err, campaign.ErrVersion), errors.Is(err, settings.ErrVersion):
+		entity := "campaign"
+		if errors.Is(err, settings.ErrVersion) {
+			entity = "settings"
+		}
+		s.metrics.conflicts.WithLabelValues(entity).Inc()
 		httpx.WriteError(w, http.StatusConflict, "version_conflict", nil)
 	case errors.Is(err, campaign.ErrNoPlan):
 		httpx.WriteError(w, http.StatusConflict, "no_plan", nil)
@@ -209,6 +215,7 @@ func (s *Server) cookie(value string, maxAge int) string {
 func (s *Server) Login(ctx context.Context, req api.LoginRequestObject) (api.LoginResponseObject, error) {
 	u, token, err := s.auth.Login(ctx, req.Body.Email, req.Body.Password)
 	if errors.Is(err, auth.ErrBadCredentials) {
+		s.metrics.logins.WithLabelValues("bad_credentials").Inc()
 		return api.Login401JSONResponse{ErrorJSONResponse: api.ErrorJSONResponse{Code: "bad_credentials"}}, nil
 	}
 	if err != nil {
@@ -218,6 +225,7 @@ func (s *Server) Login(ctx context.Context, req api.LoginRequestObject) (api.Log
 	if err != nil {
 		return nil, err
 	}
+	s.metrics.logins.WithLabelValues("ok").Inc()
 	cookie := s.cookie(token, int(s.auth.TTL().Seconds()))
 	return api.Login200JSONResponse{Body: me, Headers: api.Login200ResponseHeaders{SetCookie: &cookie}}, nil
 }

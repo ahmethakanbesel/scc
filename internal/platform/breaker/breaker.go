@@ -8,9 +8,11 @@ import (
 	"context"
 	"errors"
 	"strconv"
+	"strings"
 	"sync"
 	"time"
 
+	"github.com/prometheus/client_golang/prometheus"
 	"github.com/redis/go-redis/v9"
 	"github.com/sony/gobreaker/v2"
 )
@@ -46,6 +48,9 @@ type Set struct {
 	mu       sync.Mutex
 	breakers map[string]*gobreaker.CircuitBreaker[struct{}]
 	cache    map[string]cached
+
+	transitions *prometheus.CounterVec
+	storeErrors prometheus.Counter
 }
 
 type cached struct {
@@ -59,7 +64,10 @@ func New(names []string, s Settings, rdb *redis.Client, now func() time.Time, on
 	if !s.Shared {
 		rdb = nil
 	}
-	set := &Set{settings: s, rdb: rdb, now: now, onChange: onChange, breakers: map[string]*gobreaker.CircuitBreaker[struct{}]{}, cache: map[string]cached{}}
+	set := &Set{settings: s, rdb: rdb, now: now, onChange: onChange, breakers: map[string]*gobreaker.CircuitBreaker[struct{}]{}, cache: map[string]cached{},
+		transitions: prometheus.NewCounterVec(prometheus.CounterOpts{Name: "scc_circuit_breaker_transitions_total", Help: "Breaker state changes."}, []string{"breaker", "to"}),
+		storeErrors: prometheus.NewCounter(prometheus.CounterOpts{Name: "scc_circuit_breaker_store_errors_total", Help: "Failed reads of the shared breaker state; the local breaker is used."}),
+	}
 	for _, name := range names {
 		set.breakers[name] = gobreaker.NewCircuitBreaker[struct{}](gobreaker.Settings{
 			Name:        name,
@@ -84,6 +92,7 @@ func (s *Set) changed(name string, from, to gobreaker.State) { //nolint:contextc
 		until := s.now().Add(s.settings.OpenTimeout)
 		_ = s.rdb.Set(ctx, s.key(name, "open_until"), until.UnixMilli(), s.settings.OpenTimeout).Err() // best effort
 	}
+	s.transitions.WithLabelValues(name, strings.ReplaceAll(to.String(), "-", "_")).Inc()
 	if s.onChange != nil {
 		s.onChange(name, from.String(), to.String())
 	}
@@ -103,6 +112,9 @@ func (s *Set) shared(ctx context.Context, name string) cached {
 		ctx, cancel := context.WithTimeout(ctx, s.settings.LockTTL)
 		defer cancel()
 		vals, err := s.rdb.MGet(ctx, s.key(name, "open_until"), s.key(name, "mode")).Result()
+		if err != nil {
+			s.storeErrors.Inc()
+		}
 		if err == nil {
 			if v, ok := vals[0].(string); ok {
 				if ms, err := strconv.ParseInt(v, 10, 64); err == nil {
@@ -222,4 +234,34 @@ func (s *Set) SetMode(ctx context.Context, name, mode string) error {
 	delete(s.cache, name)
 	s.mu.Unlock()
 	return err
+}
+
+var (
+	stateDesc  = prometheus.NewDesc("scc_circuit_breaker_state", "Breaker state: 0 closed, 1 half-open, 2 open.", []string{"breaker"}, nil)
+	forcedDesc = prometheus.NewDesc("scc_circuit_breaker_forced", "1 when an admin forced the breaker into mode.", []string{"breaker", "mode"}, nil)
+)
+
+// Register adds the breaker metrics to reg.
+func (s *Set) Register(reg prometheus.Registerer) {
+	reg.MustRegister(s.transitions, s.storeErrors, collector{s})
+}
+
+type collector struct{ s *Set }
+
+func (collector) Describe(ch chan<- *prometheus.Desc) { ch <- stateDesc; ch <- forcedDesc }
+
+func (c collector) Collect(ch chan<- prometheus.Metric) {
+	ctx, cancel := context.WithTimeout(context.Background(), time.Second)
+	defer cancel()
+	for _, st := range c.s.States(ctx) {
+		v := map[string]float64{"closed": 0, "half_open": 1, "open": 2}[st.State]
+		ch <- prometheus.MustNewConstMetric(stateDesc, prometheus.GaugeValue, v, st.Name)
+		for _, mode := range []string{Open, Closed} {
+			forced := 0.0
+			if st.Mode == mode {
+				forced = 1
+			}
+			ch <- prometheus.MustNewConstMetric(forcedDesc, prometheus.GaugeValue, forced, st.Name, mode)
+		}
+	}
 }

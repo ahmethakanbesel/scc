@@ -5,7 +5,8 @@ a schedule and A/B variants, and writes SMS and email content in every language.
 edits and approves. Messages go through a queue to a mock provider, and delivery is tracked live.
 
 > **Status:** the main flow works end to end (brief → plan → streamed content → approval → sending →
-> live dashboard). What is still missing is listed under [Not done yet](#not-done-yet).
+> live dashboard), with the reliability and tenancy features in DECISIONS.md. What is still missing is
+> listed under [Not done yet](#not-done-yet).
 
 ## Quick start
 
@@ -49,22 +50,10 @@ make eval       # evaluation set against the real Claude API (needs ANTHROPIC_AP
 
 ## Not done yet
 
-Designed in the docs but not built yet, or built more simply:
-
-- **Ingest keys** for event intake (DECISIONS.md, 34): intake and the simulator use the internal token.
-- **Unsubscribe links**: the links are in every message, but no endpoint serves them yet; opt-outs come
-  from the simulator and go to consent and sender suppressions.
-- **`Idempotency-Key` storage**: the UI sends keys and every state change also has a version check, but
-  the api doesn't store and replay responses yet.
-- **LLM circuit breaker**, the preview cache in Valkey, the consent re-check for messages that waited
-  long, and `llm_calls` retention clean-up.
-- **Evaluation set** (`make eval`) and Playwright end-to-end tests; `make smoke` covers the main path.
-- **Users and roles page**: roles and channel permissions work, but are managed in the seed.
-- **Email body**: edited as plain-text fields, not in a rich-text editor. The live chart is SVG, not
-  ECharts.
-- **Leak tests per endpoint**: row-level security, the schema rules and tenant isolation in ClickHouse
-  are tested; per-endpoint leak tests are not written yet.
-- Some metrics listed in docs/observability.md are not emitted yet.
+- **Outbox for launch and unsubscribe:** both call the sender directly. A retry is safe, but they fail
+  while the sender is down instead of completing later.
+- **Prometheus and Grafana** aren't in Compose; every service exposes `/metrics`
+  (docs/observability.md).
 
 ## Architecture
 

@@ -17,6 +17,7 @@ import (
 	"time"
 
 	"github.com/google/uuid"
+	"github.com/prometheus/client_golang/prometheus"
 
 	"github.com/ahmethakanbesel/smart-campaign-composer/internal/platform/httpx"
 	"github.com/ahmethakanbesel/smart-campaign-composer/internal/platform/run"
@@ -46,6 +47,8 @@ type Provider struct {
 	cfg  *Config
 	now  func() time.Time
 	http *http.Client
+
+	faults *prometheus.CounterVec
 
 	mu      sync.Mutex
 	rng     *rand.Rand
@@ -110,6 +113,9 @@ func (p *Provider) send(w http.ResponseWriter, r *http.Request) {
 	}
 	if r.Header.Get("Authorization") != "Bearer "+p.cfg.APIKey {
 		fault = FaultAuth
+	}
+	if fault != "" && fault != FaultNone && p.faults != nil {
+		p.faults.WithLabelValues(fault).Inc()
 	}
 	select {
 	case <-time.After(p.between(p.cfg.LatencyMin, p.cfg.LatencyMax)):
@@ -262,9 +268,11 @@ type httpError struct{ status int }
 func (e *httpError) Error() string { return "callback failed: " + strconv.Itoa(e.status) }
 
 // New builds the service's components.
-func New(_ context.Context, cfg *Config, _ run.Env) ([]run.Component, error) {
+func New(_ context.Context, cfg *Config, env run.Env) ([]run.Component, error) {
 	p := NewProvider(cfg, time.Now)
-	srv := httpx.NewServer(cfg.HTTPAddr, p.Handler(), cfg.Server)
+	p.faults = prometheus.NewCounterVec(prometheus.CounterOpts{Name: "scc_mock_faults_injected_total", Help: "Faults the mock provider injected."}, []string{"fault"})
+	env.Registry.MustRegister(p.faults)
+	srv := httpx.NewServer(cfg.HTTPAddr, httpx.Instrument(env.Registry, p.Handler()), cfg.Server)
 	srv.WriteTimeout = 0 // the timeout fault holds requests
 	return []run.Component{
 		func(ctx context.Context) error { return httpx.Serve(ctx, srv, cfg.ShutdownTimeout) },

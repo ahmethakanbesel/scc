@@ -106,6 +106,8 @@ type Options struct {
 	// Email unsubscribe links: <UnsubscribeBase>/u/<signed token>.
 	UnsubscribeBase string
 	UnsubscribeKey  []byte
+	// OnMessage is told about every message written (for metrics); may be nil.
+	OnMessage func(channel, status, reason string)
 }
 
 // Service runs freezing and fan-out.
@@ -203,6 +205,11 @@ func (s *Service) Page(ctx context.Context, t tenant.ID, id uuid.UUID, channel s
 	}
 	if err := s.store.WritePage(ctx, t, d, msgs, next); err != nil {
 		return err
+	}
+	if s.opts.OnMessage != nil {
+		for _, m := range msgs {
+			s.opts.OnMessage(m.Channel, m.Status, m.SkipReason)
+		}
 	}
 	return s.store.CompleteIfDone(ctx, t, d.ID, now)
 }

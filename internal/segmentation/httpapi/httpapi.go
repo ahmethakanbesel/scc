@@ -8,6 +8,7 @@ import (
 	"errors"
 	"log/slog"
 	"net/http"
+	"time"
 
 	api "github.com/ahmethakanbesel/smart-campaign-composer/internal/gen/segmentationapi"
 	"github.com/ahmethakanbesel/smart-campaign-composer/internal/platform/httpx"
@@ -29,6 +30,7 @@ type ConsentReader interface {
 // Server implements the segmentation API.
 type Server struct {
 	consent    ConsentReader
+	metrics    *Metrics
 	catalog    *catalog.Catalog
 	previews   *audience.Service
 	snapshots  *snapshot.Service
@@ -38,8 +40,8 @@ type Server struct {
 }
 
 // New returns the API server.
-func New(cat *catalog.Catalog, previews *audience.Service, snapshots *snapshot.Service, intake *ingest.Service, consent ConsentReader, membersMax int, log *slog.Logger) *Server {
-	return &Server{catalog: cat, previews: previews, snapshots: snapshots, intake: intake, consent: consent, membersMax: membersMax, log: log}
+func New(cat *catalog.Catalog, previews *audience.Service, snapshots *snapshot.Service, intake *ingest.Service, consent ConsentReader, metrics *Metrics, membersMax int, log *slog.Logger) *Server {
+	return &Server{catalog: cat, previews: previews, snapshots: snapshots, intake: intake, consent: consent, metrics: metrics, membersMax: membersMax, log: log}
 }
 
 // GetConsent returns a customer's current consent.
@@ -112,6 +114,7 @@ func (s *Server) check(raw api.Rule) (rule.Rule, api.ValidationResult) {
 	r, problems := rule.Check(b, s.catalog)
 	res := api.ValidationResult{Valid: len(problems) == 0, Problems: make([]api.Problem, 0, len(problems))}
 	for _, p := range problems {
+		s.metrics.rule(p.Code)
 		ap := api.Problem{Path: p.Path, Code: p.Code, Message: p.String()}
 		if len(p.Params) > 0 {
 			params := p.Params
@@ -145,7 +148,18 @@ func (s *Server) PreviewRule(ctx context.Context, req api.PreviewRuleRequestObje
 	if !res.Valid {
 		return api.PreviewRule422JSONResponse(res), nil
 	}
+	start := time.Now() //nolint:forbidigo // measuring a duration
 	reach, err := s.previews.Preview(ctx, t, r, req.Body.AsOf)
+	outcome := "ok"
+	switch {
+	case errors.Is(err, audience.ErrBusy):
+		outcome = "busy"
+	case err != nil:
+		outcome = "error"
+	case reach.Cached:
+		outcome = "cached"
+	}
+	s.metrics.previewDone(start, outcome)
 	if errors.Is(err, audience.ErrBusy) {
 		return api.PreviewRuledefaultJSONResponse{StatusCode: http.StatusServiceUnavailable, Body: api.Error{Code: "preview_busy"}}, nil
 	}
@@ -268,6 +282,7 @@ func (s *Server) IngestEvents(ctx context.Context, req api.IngestEventsRequestOb
 	if err != nil {
 		s.log.WarnContext(ctx, "events not stored; caller asked to retry", "error", err)
 	}
+	s.metrics.intake("event", sum)
 	return api.IngestEvents200JSONResponse(toResult(sum)), nil
 }
 
@@ -287,6 +302,7 @@ func (s *Server) IngestConsent(ctx context.Context, req api.IngestConsentRequest
 	if err != nil {
 		s.log.WarnContext(ctx, "consent not stored; caller asked to retry", "error", err)
 	}
+	s.metrics.intake("consent", sum)
 	return api.IngestConsent200JSONResponse(toResult(sum)), nil
 }
 

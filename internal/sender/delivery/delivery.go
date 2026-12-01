@@ -165,6 +165,19 @@ type ConsentChecker interface {
 	HasConsent(ctx context.Context, t tenant.ID, customer uint64, channel string) (bool, error)
 }
 
+// Observer is told about attempts, outcomes and waits (for metrics).
+type Observer interface {
+	Attempt(channel string, class Class, httpStatus int, d time.Duration)
+	Final(channel, status, reason string)
+	Deferred(channel, reason string, wait time.Duration)
+}
+
+type noObserver struct{}
+
+func (noObserver) Attempt(string, Class, int, time.Duration) {}
+func (noObserver) Final(string, string, string)              {}
+func (noObserver) Deferred(string, string, time.Duration)    {}
+
 // Options bound delivery.
 type Options struct {
 	Deadline      time.Duration
@@ -173,6 +186,8 @@ type Options struct {
 	// ConsentRecheckAfter: messages older than this check consent again before sending, since quiet
 	// hours or an outage can hold them for hours.
 	ConsentRecheckAfter time.Duration
+	// Observer receives metrics events; nil means none.
+	Observer Observer
 }
 
 // Deliverer runs the delivery of one message.
@@ -189,6 +204,9 @@ type Deliverer struct {
 
 // NewDeliverer returns a deliverer.
 func NewDeliverer(store Store, provider Provider, limiter Limiter, breaker Breaker, consent ConsentChecker, refs *RefSigner, opts Options, now func() time.Time) *Deliverer {
+	if opts.Observer == nil {
+		opts.Observer = noObserver{}
+	}
 	return &Deliverer{store: store, provider: provider, limiter: limiter, breaker: breaker, consent: consent, refs: refs, opts: opts, now: now}
 }
 
@@ -259,6 +277,7 @@ func (d *Deliverer) Deliver(ctx context.Context, t tenant.ID, id uuid.UUID, last
 		return d.wait(ctx, t, m, "breaker_open", d.breaker.OpenFor(ctx, m.Channel), now)
 	}
 	after := d.now()
+	d.opts.Observer.Attempt(m.Channel, res.Class, res.HTTPStatus, res.Duration)
 	recordClass := res.Class
 	if res.HTTPStatus == 429 {
 		recordClass = "deferred"
@@ -303,6 +322,7 @@ func (d *Deliverer) wait(ctx context.Context, t tenant.ID, m Message, reason str
 	if err := d.store.Update(ctx, t, m.ID, Change{Status: status, WaitReason: reason}, now); err != nil {
 		return Outcome{}, err
 	}
+	d.opts.Observer.Deferred(m.Channel, reason, wait)
 	return Outcome{Snooze: max(wait, d.opts.MinSnooze)}, nil
 }
 
@@ -310,6 +330,7 @@ func (d *Deliverer) finish(ctx context.Context, t tenant.ID, m Message, c Change
 	if err := d.store.Update(ctx, t, m.ID, c, now); err != nil {
 		return err
 	}
+	d.opts.Observer.Final(m.Channel, c.Status, c.SkipReason)
 	return d.store.CompleteIfDone(ctx, t, m.DispatchID, now)
 }
 

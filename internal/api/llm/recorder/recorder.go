@@ -27,6 +27,8 @@ type Recorder struct {
 	requests *prometheus.CounterVec
 	tokens   *prometheus.CounterVec
 	latency  *prometheus.HistogramVec
+	ttft     *prometheus.HistogramVec
+	retries  *prometheus.CounterVec
 }
 
 // New wraps next.
@@ -37,7 +39,10 @@ func New(next composer.LLM, db *pg.DB, provider string, reg prometheus.Registere
 		tokens:   prometheus.NewCounterVec(prometheus.CounterOpts{Name: "scc_llm_tokens_total", Help: "LLM tokens by prompt and kind."}, []string{"prompt", "kind"}),
 		latency:  prometheus.NewHistogramVec(prometheus.HistogramOpts{Name: "scc_llm_request_duration_seconds", Help: "LLM call duration.", Buckets: prometheus.ExponentialBuckets(0.25, 2, 10)}, []string{"prompt"}),
 	}
-	reg.MustRegister(r.requests, r.tokens, r.latency)
+	r.ttft = prometheus.NewHistogramVec(prometheus.HistogramOpts{Name: "scc_llm_time_to_first_token_seconds", Help: "Time until streamed text starts.",
+		Buckets: prometheus.ExponentialBuckets(0.1, 2, 10)}, []string{"prompt"})
+	r.retries = prometheus.NewCounterVec(prometheus.CounterOpts{Name: "scc_llm_validation_retries_total", Help: "Calls that retried an answer which failed the checks."}, []string{"prompt"})
+	reg.MustRegister(r.requests, r.tokens, r.latency, r.ttft, r.retries)
 	return r
 }
 
@@ -80,6 +85,12 @@ func (r *Recorder) record(ctx context.Context, req composer.Request, resp compos
 	r.tokens.WithLabelValues(req.Call.PromptID, "output").Add(float64(resp.OutputTokens))
 	r.tokens.WithLabelValues(req.Call.PromptID, "cache_read").Add(float64(resp.CacheReadTokens))
 	r.latency.WithLabelValues(req.Call.PromptID).Observe(resp.Latency.Seconds())
+	if resp.TTFT > 0 {
+		r.ttft.WithLabelValues(req.Call.PromptID).Observe(resp.TTFT.Seconds())
+	}
+	if req.Call.Attempt > 1 {
+		r.retries.WithLabelValues(req.Call.PromptID).Inc()
+	}
 
 	t, terr := tenant.From(ctx)
 	if terr != nil {

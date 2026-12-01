@@ -736,8 +736,8 @@ full capacity when a tenant is alone, and keeps a new tenant's first message wit
 - Within one tenant, messages go out oldest first (by dispatch, then message id).
 - A fairness test creates a large send for tenant A and a small one for tenant B started later; B's
   messages must all be admitted within a few feeder rounds, interleaved with A's.
-- Metrics: `scc_feeder_admitted_total{channel}`, `scc_feeder_tenants_waiting{channel}` and
-  `scc_admission_wait_seconds{channel}` (message created → admitted).
+- Metrics: `scc_feeder_admitted_total{channel}` and `scc_feeder_tenants_waiting{channel}`; how long
+  messages wait for their turn shows on the live dashboard ("waiting for its turn").
 - Future work: per-tenant send shares, previews, LLM calls and API rate limits; tenant weights.
 
 ## 37. Event intake goes through Kafka

@@ -26,8 +26,8 @@ type Client struct {
 }
 
 // New returns a client.
-func New(base, apiKey string, timeout time.Duration, now func() time.Time) *Client {
-	return &Client{base: base, apiKey: apiKey, http: &http.Client{Timeout: timeout}, now: now}
+func New(base, apiKey string, hc *http.Client, now func() time.Time) *Client {
+	return &Client{base: base, apiKey: apiKey, http: hc, now: now}
 }
 
 type sendBody struct {

@@ -21,6 +21,12 @@ which calls its own `/readyz`.
 other services and logged. Errors are logged once, where they are handled (the HTTP layer or the job
 runner), never logged and returned. The marketer's brief and customer contact details are never logged.
 
+## Not tracked as metrics
+
+Per-dispatch progress (counts by status, skip reasons, waits, throughput, A/B results) is read from the
+sender's database for the live dashboard. Fan-out page and snapshot timings show up in
+`scc_job_duration_seconds` (`kind` = `fanout_page`, `freeze`).
+
 ## Metric rules
 
 - Every metric we define starts with `scc_`. Go runtime and process metrics keep their standard
@@ -55,7 +61,6 @@ runner), never logged and returned. The marketer's brief and customer contact de
 | `scc_llm_time_to_first_token_seconds` | histogram | prompt | How quickly streaming starts |
 | `scc_llm_tokens_total` | counter | prompt, kind (`input`, `output`, `cache_read`) | Cost; whether prompt caching works |
 | `scc_llm_validation_retries_total` | counter | prompt | How often output fails our checks |
-| `scc_campaign_transitions_total` | counter | from, to | |
 | `scc_optimistic_lock_conflicts_total` | counter | entity | |
 | `scc_idempotency_replays_total` | counter | route | |
 | `scc_sse_connections` | gauge | — | |
@@ -74,12 +79,8 @@ runner), never logged and returned. The marketer's brief and customer contact de
 | `scc_ratelimit_wait_seconds` | histogram | channel | How hard the 100/s limit pushes back |
 | `scc_delivery_callbacks_total` | counter | channel, status (`delivered`, `failed`, `opened`, `clicked`) | |
 | `scc_callbacks_rejected_total` | counter | reason (`bad_signature`, `too_old`, `too_large`, `unknown_message`, `stale_status`) | |
-| `scc_send_to_delivery_seconds` | histogram | channel | |
-| `scc_dispatches` | gauge | status | |
-| `scc_fanout_page_duration_seconds` | histogram | — | |
 | `scc_feeder_admitted_total` | counter | channel | Jobs created by the round-robin feeder |
 | `scc_feeder_tenants_waiting` | gauge | channel | Tenants with messages waiting for admission |
-| `scc_admission_wait_seconds` | histogram | channel | Message created → admitted; shows whether tenants wait fairly |
 | `scc_jobs_queued` | gauge | queue, state | Queue depth, read periodically from River |
 | `scc_job_duration_seconds` | histogram | kind, outcome | |
 
@@ -90,14 +91,12 @@ runner), never logged and returned. The marketer's brief and customer contact de
 | `scc_segment_preview_duration_seconds` | histogram | outcome | Whether p95 stays under 1 s (see DECISIONS.md, 4) |
 | `scc_segment_preview_cache_hits_total` / `scc_segment_preview_cache_misses_total` | counter | — | |
 | `scc_rule_validation_failures_total` | counter | code | Which mistakes the LLM makes most |
-| `scc_snapshot_duration_seconds` | histogram | outcome | |
-| `scc_snapshot_members` | histogram | — | Segment sizes |
-| `scc_clickhouse_query_duration_seconds` | histogram | query (`preview`, `snapshot`, `members`, `ingest`) | |
+| `scc_kafka_produced_total` | counter | topic, result | Intake records appended to Kafka |
+| `scc_kafka_produce_duration_seconds` | histogram | topic | How long Kafka took to confirm a batch |
 | `scc_events_ingested_total` | counter | type | |
 | `scc_events_rejected_total` | counter | reason | Per-event `drop` results |
 | `scc_event_adjustments_total` | counter | reason (`future_timestamp_clamp`) | |
 | `scc_ingest_auth_failures_total` | counter | — | Wrong or revoked ingest keys |
-| `scc_consent_changes_total` | counter | channel, action | |
 
 ## mockprovider
 

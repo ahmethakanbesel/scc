@@ -34,9 +34,9 @@ type Client struct {
 }
 
 // New returns a client.
-func New(baseURL string, signer *internaltoken.Signer, timeout time.Duration, st SettingsSource, now func() time.Time) (*Client, error) {
+func New(baseURL string, signer *internaltoken.Signer, hc *http.Client, st SettingsSource, now func() time.Time) (*Client, error) {
 	api, err := snd.NewClientWithResponses(baseURL,
-		snd.WithHTTPClient(&http.Client{Timeout: timeout}),
+		snd.WithHTTPClient(hc),
 		snd.WithRequestEditorFn(func(ctx context.Context, req *http.Request) error {
 			t, err := tenant.From(ctx)
 			if err != nil {

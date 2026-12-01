@@ -26,6 +26,8 @@ type Env struct {
 	Log      *slog.Logger
 	Info     buildinfo.Info
 	Registry *prometheus.Registry
+	// Clients makes HTTP clients whose calls to other services are counted.
+	Clients *httpx.ClientMetrics
 	// Ready registers a readiness check served on /readyz.
 	Ready func(name string, check httpx.Check)
 }
@@ -68,6 +70,7 @@ func Main[C any](ctx context.Context, name string, environ []string, stderr io.W
 		Log:      log,
 		Info:     info,
 		Registry: reg,
+		Clients:  httpx.NewClientMetrics(reg),
 		Ready:    func(name string, check httpx.Check) { checks[name] = check },
 	})
 	if err != nil {

@@ -35,7 +35,7 @@ func TestIngestAuth(t *testing.T) {
 	}))
 	defer api.Close()
 
-	auth := httpapi.NewIngestAuth(api.URL, signer, nil, 100, time.Minute, time.Now)
+	auth := httpapi.NewIngestAuth(api.URL, signer, nil, 100, time.Minute, time.Now, nil)
 	var seen tenant.ID
 	h := auth.Wrap(http.HandlerFunc(func(_ http.ResponseWriter, r *http.Request) { seen, _ = tenant.From(r.Context()) }),
 		http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(http.StatusTeapot) }))

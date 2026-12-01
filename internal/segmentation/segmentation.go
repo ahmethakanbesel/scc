@@ -72,9 +72,10 @@ func New(ctx context.Context, cfg *Config, env run.Env) ([]run.Component, error)
 		MaxProperties: cfg.IngestMaxProperties, FutureClamp: cfg.IngestFutureClamp, MaxEventAge: cfg.IngestMaxEventAge,
 	}, now)
 	signer := internaltoken.New(cfg.AuthToken, time.Minute, now)
-	keys := httpapi.NewIngestAuth(cfg.APIURL, signer, redis_rate.NewLimiter(rdb), cfg.IngestRatePerSecond, cfg.IngestKeyCacheTTL, now)
-	handler := httpapi.New(cat, previews, snapshots, intake, store, cfg.MembersPageMax, env.Log).Handler(signer, keys)
-	srv := httpx.NewServer(cfg.HTTPAddr, handler, cfg.Server)
+	met := httpapi.NewMetrics(env.Registry)
+	keys := httpapi.NewIngestAuth(cfg.APIURL, signer, redis_rate.NewLimiter(rdb), cfg.IngestRatePerSecond, cfg.IngestKeyCacheTTL, now, met)
+	handler := httpapi.New(cat, previews, snapshots, intake, store, met, cfg.MembersPageMax, env.Log).Handler(signer, keys)
+	srv := httpx.NewServer(cfg.HTTPAddr, httpx.Instrument(env.Registry, handler), cfg.Server)
 
 	return []run.Component{
 		func(ctx context.Context) error { return httpx.Serve(ctx, srv, cfg.ShutdownTimeout) },

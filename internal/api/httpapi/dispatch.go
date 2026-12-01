@@ -86,6 +86,8 @@ func (s *Server) StreamDispatch(ctx context.Context, req api.StreamDispatchReque
 		w.WriteHeader(http.StatusOK)
 		rc := http.NewResponseController(w)
 		_ = rc.SetWriteDeadline(timeZero)
+		s.metrics.sse.Inc()
+		defer s.metrics.sse.Dec()
 		tick := time.NewTicker(time.Second)
 		defer tick.Stop()
 		for {

@@ -39,7 +39,7 @@ func New(ctx context.Context, cfg *Config, env run.Env) ([]run.Component, error)
 	env.Ready("postgres", db.Ping)
 
 	signer := internaltoken.New(cfg.AuthToken, time.Minute, now)
-	seg, err := segclient.New(cfg.SegmentationURL, signer, cfg.ClientTimeout)
+	seg, err := segclient.New(cfg.SegmentationURL, signer, env.Clients.Client("segmentation", cfg.ClientTimeout))
 	if err != nil {
 		return nil, err
 	}
@@ -54,6 +54,7 @@ func New(ctx context.Context, cfg *Config, env run.Env) ([]run.Component, error)
 	}, rdb, now, func(name, from, to string) {
 		env.Log.WarnContext(ctx, "circuit breaker changed", "breaker", name, "from", from, "to", to)
 	})
+	breakers.Register(env.Registry)
 	llm := guard.New(recorder.New(anthropic.New(anthropic.Options{
 		APIKey: cfg.AnthropicAPIKey, BaseURL: cfg.AnthropicBaseURL, MaxRetries: cfg.LLMSDKMaxRetries,
 		Timeout: cfg.LLMTimeout, Fallbacks: cfg.LLMFallbacks,
@@ -70,7 +71,7 @@ func New(ctx context.Context, cfg *Config, env run.Env) ([]run.Component, error)
 	}}
 
 	settingsStore := pgstore.NewSettingsStore(db)
-	sender, err := senderclient.New(cfg.SenderURL, signer, cfg.ClientTimeout, settingsStore, now)
+	sender, err := senderclient.New(cfg.SenderURL, signer, env.Clients.Client("sender", cfg.ClientTimeout), settingsStore, now)
 	if err != nil {
 		return nil, err
 	}
@@ -79,7 +80,7 @@ func New(ctx context.Context, cfg *Config, env run.Env) ([]run.Component, error)
 	authSvc := auth.NewService(pgstore.NewAuthStore(db), cfg.SessionTTL, now)
 	keys := ingestkeys.NewService(pgstore.NewIngestKeyStore(db), now)
 	idem := httpapi.NewIdempotency(pgstore.NewIdempotencyStore(db), cfg.IdempotencyTTL, now, env.Log, env.Registry)
-	srv := httpapi.New(authSvc, campaigns, settings.NewService(settingsStore), seg, sender, keys, members.NewService(pgstore.NewMemberStore(db)), idem, audit, httpapi.Options{
+	srv := httpapi.New(authSvc, campaigns, settings.NewService(settingsStore), seg, sender, keys, members.NewService(pgstore.NewMemberStore(db)), idem, httpapi.NewMetrics(env.Registry), audit, httpapi.Options{
 		CookieSecure: cfg.CookieSecure, AllowScenario: env.Stage != config.Prod,
 	}, env.Log)
 
@@ -87,7 +88,7 @@ func New(ctx context.Context, cfg *Config, env run.Env) ([]run.Component, error)
 	mux.Handle("POST /internal/ingest-keys/verify", httpapi.VerifyIngestKey(keys, internaltoken.New(cfg.AuthToken, 5*time.Minute, now), 5*time.Minute))
 	mux.Handle("/u/", httpapi.NewUnsubscribe(cfg.UnsubscribeSigningKey, sender, cfg.UnsubscribeRatePerMinute, now))
 	mux.Handle("/", srv.Handler())
-	server := httpx.NewServer(cfg.HTTPAddr, mux, cfg.Server)
+	server := httpx.NewServer(cfg.HTTPAddr, httpx.Instrument(env.Registry, mux), cfg.Server)
 	return []run.Component{
 		func(ctx context.Context) error { return httpx.Serve(ctx, server, cfg.ShutdownTimeout) },
 		retention(db, cfg.LLMCallsRetention, now, env.Log),

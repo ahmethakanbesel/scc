@@ -11,6 +11,7 @@ import (
 
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
+	"github.com/prometheus/client_golang/prometheus"
 	"github.com/riverqueue/river"
 	"github.com/riverqueue/river/riverdriver/riverpgxv5"
 	"github.com/riverqueue/river/rivermigrate"
@@ -41,6 +42,20 @@ type Opts struct {
 	Unique bool
 }
 
+func outcome(err error) string {
+	var snooze *river.JobSnoozeError
+	var cancel *river.JobCancelError
+	switch {
+	case err == nil:
+		return "ok"
+	case errors.As(err, &snooze):
+		return "snoozed"
+	case errors.As(err, &cancel):
+		return "cancelled"
+	}
+	return "error"
+}
+
 // Snooze runs the job again after d without using an attempt.
 func Snooze(d time.Duration) error { return river.JobSnooze(d) }
 
@@ -54,13 +69,16 @@ type Config struct {
 	// Backoff is the wait before retry number attempt.
 	Backoff func(attempt int) time.Duration
 	Logger  *slog.Logger
+	// Registry receives the job metrics; nil skips them.
+	Registry prometheus.Registerer
 }
 
 // Runner inserts and works jobs.
 type Runner struct {
-	pool    *pgxpool.Pool
-	client  *river.Client[pgx.Tx]
-	workers *river.Workers
+	pool     *pgxpool.Pool
+	client   *river.Client[pgx.Tx]
+	workers  *river.Workers
+	duration *prometheus.HistogramVec
 }
 
 // New opens a pool for River and builds the client. Register workers before Start.
@@ -94,7 +112,38 @@ func New(ctx context.Context, url string, maxConns int32, cfg Config) (*Runner, 
 		pool.Close()
 		return nil, err
 	}
-	return &Runner{pool: pool, client: client, workers: workers}, nil
+	r := &Runner{pool: pool, client: client, workers: workers,
+		duration: prometheus.NewHistogramVec(prometheus.HistogramOpts{Name: "scc_job_duration_seconds", Help: "Job run time by kind and outcome.",
+			Buckets: prometheus.ExponentialBuckets(0.005, 2, 14)}, []string{"kind", "outcome"})}
+	if cfg.Registry != nil {
+		cfg.Registry.MustRegister(r.duration, queuedCollector{pool: pool})
+	}
+	return r, nil
+}
+
+var queuedDesc = prometheus.NewDesc("scc_jobs_queued", "Jobs per queue and state, read from River when scraped.", []string{"queue", "state"}, nil)
+
+// queuedCollector reads queue depth from River's table at scrape time.
+type queuedCollector struct{ pool *pgxpool.Pool }
+
+func (queuedCollector) Describe(ch chan<- *prometheus.Desc) { ch <- queuedDesc }
+
+func (c queuedCollector) Collect(ch chan<- prometheus.Metric) {
+	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
+	defer cancel()
+	rows, err := c.pool.Query(ctx, `SELECT queue, state::text, count(*) FROM river_job
+		WHERE state IN ('available', 'running', 'retryable', 'scheduled') GROUP BY 1, 2`)
+	if err != nil {
+		return
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var queue, state string
+		var n int64
+		if rows.Scan(&queue, &state, &n) == nil {
+			ch <- prometheus.MustNewConstMetric(queuedDesc, prometheus.GaugeValue, float64(n), queue, state)
+		}
+	}
 }
 
 type retryPolicy struct{ backoff func(int) time.Duration }
@@ -105,8 +154,12 @@ func (p retryPolicy) NextRetry(job *rivertype.JobRow) time.Time {
 
 // Register adds a worker for jobs of type T.
 func Register[T Args](r *Runner, work func(ctx context.Context, job Job[T]) error) {
+	kind := (*new(T)).Kind()
 	river.AddWorker(r.workers, river.WorkFunc(func(ctx context.Context, j *river.Job[T]) error {
-		return work(ctx, Job[T]{Args: j.Args, Attempt: j.Attempt, MaxAttempts: j.MaxAttempts})
+		start := time.Now() //nolint:forbidigo // measuring a duration
+		err := work(ctx, Job[T]{Args: j.Args, Attempt: j.Attempt, MaxAttempts: j.MaxAttempts})
+		r.duration.WithLabelValues(kind, outcome(err)).Observe(time.Since(start).Seconds())
+		return err
 	}))
 }
 
