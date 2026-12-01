@@ -93,6 +93,14 @@ func (c *compiler) condition(cond rule.Condition) string {
 		return c.windowed(cond)
 	}
 	v := cond.Value
+	if cond.Field.Type == catalog.Text {
+		col = folded(col)
+		v.String = rule.Fold(v.String)
+		v.Strings = make([]string, len(cond.Value.Strings))
+		for i, s := range cond.Value.Strings {
+			v.Strings[i] = rule.Fold(s)
+		}
+	}
 	switch cond.Operator {
 	case catalog.In:
 		return col + " IN " + c.param("Array(String)", arrayLiteral(v.Strings))
@@ -117,7 +125,7 @@ func (c *compiler) condition(cond rule.Condition) string {
 
 func (c *compiler) scalar(t catalog.Type, v rule.Value) string {
 	switch t {
-	case catalog.Enum:
+	case catalog.Enum, catalog.Text:
 		return c.param("String", v.String)
 	case catalog.Bool:
 		return c.param("Bool", strconv.FormatBool(v.Bool))
@@ -172,6 +180,14 @@ func zeroMatches(op catalog.Operator, v rule.Value) bool {
 
 func (c *compiler) since(w rule.Window) string {
 	return "{as_of:DateTime64(3, 'UTC')} - " + intervals[w.Unit] + "(" + c.param("UInt16", strconv.Itoa(w.Amount)) + ")"
+}
+
+// folded is col the way rule.Fold folds a value: trimmed, the Turkish dotted and dotless i as plain i,
+// accents removed, lower case. "DÜZCE", "Duzce" and "düzce" all become "duzce". TestTextFolding checks
+// that both sides agree.
+func folded(col string) string {
+	i := "replaceAll(replaceAll(replaceAll(trimBoth(" + col + "), 'İ', 'i'), 'I', 'i'), 'ı', 'i')"
+	return `lowerUTF8(replaceRegexpAll(normalizeUTF8NFD(` + i + `), '\\p{Mn}', ''))`
 }
 
 func num(f float64) string { return strconv.FormatFloat(f, 'f', -1, 64) }

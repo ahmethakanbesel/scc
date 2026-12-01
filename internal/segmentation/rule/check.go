@@ -8,13 +8,17 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"unicode/utf8"
+
+	"golang.org/x/text/unicode/norm"
 
 	"github.com/ahmethakanbesel/smart-campaign-composer/internal/segmentation/catalog"
 )
 
 // Check parses raw, checks it against cat and returns the normalized rule. Enum values are matched
-// ignoring case and Turkish accents and are rewritten to their catalog spelling. All problems are
-// returned, not only the first.
+// ignoring case and Turkish accents and are rewritten to their catalog spelling; text values are
+// trimmed and keep their spelling (the query compares them folded). All problems are returned, not only
+// the first.
 func Check(raw []byte, cat *catalog.Catalog) (Rule, CheckError) {
 	var v any
 	dec := json.NewDecoder(bytes.NewReader(raw))
@@ -182,13 +186,13 @@ func (c *checker) condition(v any, path string) (Condition, bool) {
 func (c *checker) value(f catalog.Field, op catalog.Operator, raw any, path string) (Value, bool) {
 	switch {
 	case op == catalog.In || op == catalog.NotIn:
-		return c.enumList(f, raw, path)
+		return c.list(f, raw, path)
 	case op == catalog.Between:
 		return c.numRange(raw, path)
 	case f.Type == catalog.Timestamp:
 		return c.window(raw, path)
-	case f.Type == catalog.Enum:
-		s, ok := c.enumValue(f, raw, path)
+	case f.Type == catalog.Enum, f.Type == catalog.Text:
+		s, ok := c.item(f, raw, path)
 		return Value{String: s}, ok
 	case f.Type == catalog.Number:
 		n, ok := c.number(raw, path)
@@ -203,7 +207,7 @@ func (c *checker) value(f catalog.Field, op catalog.Operator, raw any, path stri
 	return Value{}, false
 }
 
-func (c *checker) enumList(f catalog.Field, raw any, path string) (Value, bool) {
+func (c *checker) list(f catalog.Field, raw any, path string) (Value, bool) {
 	list, ok := raw.([]any)
 	if !ok {
 		c.add(path, CodeValueType, map[string]any{"expected": "a list of values"})
@@ -220,13 +224,32 @@ func (c *checker) enumList(f catalog.Field, raw any, path string) (Value, bool) 
 	out := make([]string, 0, len(list))
 	ok = true
 	for i, it := range list {
-		s, itemOK := c.enumValue(f, it, path+"/"+strconv.Itoa(i))
+		s, itemOK := c.item(f, it, path+"/"+strconv.Itoa(i))
 		ok = ok && itemOK
-		if itemOK && !slices.Contains(out, s) {
+		if itemOK && !slices.ContainsFunc(out, func(o string) bool { return Fold(o) == Fold(s) }) {
 			out = append(out, s)
 		}
 	}
 	return Value{Strings: out}, ok
+}
+
+// item checks one value of an enum or text field.
+func (c *checker) item(f catalog.Field, raw any, path string) (string, bool) {
+	if f.Type == catalog.Text {
+		return c.text(raw, path)
+	}
+	return c.enumValue(f, raw, path)
+}
+
+// text accepts any text of 1 to catalog.MaxTextLen characters, with spaces trimmed and collapsed.
+func (c *checker) text(raw any, path string) (string, bool) {
+	s, ok := raw.(string)
+	s = strings.Join(strings.Fields(norm.NFC.String(s)), " ")
+	if !ok || s == "" || utf8.RuneCountInString(s) > catalog.MaxTextLen {
+		c.add(path, CodeValueType, map[string]any{"expected": fmt.Sprintf("a text of 1 to %d characters", catalog.MaxTextLen)})
+		return "", false
+	}
+	return s, true
 }
 
 func (c *checker) enumValue(f catalog.Field, raw any, path string) (string, bool) {

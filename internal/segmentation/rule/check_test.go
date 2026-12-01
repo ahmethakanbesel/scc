@@ -25,9 +25,19 @@ func TestCheckNormalizes(t *testing.T) {
 			want: `{"conditions":[{"field":"city","operator":"eq","value":"İstanbul"},{"field":"last_cart_add_at","operator":"within_last","value":{"amount":30,"unit":"day"}},{"field":"cart_open","operator":"eq","value":true}],"op":"and"}`,
 		},
 		{
-			name: "enum values ignore case and Turkish accents",
-			in:   `{"op":"or","conditions":[{"field":"city","operator":"in","value":["ISTANBUL","izmir","istanbul"]}]}`,
-			want: `{"conditions":[{"field":"city","operator":"in","value":["İstanbul","İzmir"]}],"op":"or"}`,
+			name: "enum values ignore case and take the catalog spelling",
+			in:   `{"op":"or","conditions":[{"field":"loyalty_tier","operator":"in","value":["GOLD","Silver","gold"]}]}`,
+			want: `{"conditions":[{"field":"loyalty_tier","operator":"in","value":["gold","silver"]}],"op":"or"}`,
+		},
+		{
+			name: "any city, trimmed, in its own spelling",
+			in:   `{"op":"and","conditions":[{"field":"city","operator":"eq","value":"  Düzce "}]}`,
+			want: `{"conditions":[{"field":"city","operator":"eq","value":"Düzce"}],"op":"and"}`,
+		},
+		{
+			name: "city list drops spellings of the same city",
+			in:   `{"op":"and","conditions":[{"field":"city","operator":"not_in","value":["Şanlıurfa","SANLIURFA","Kahramanmaraş"]}]}`,
+			want: `{"conditions":[{"field":"city","operator":"not_in","value":["Şanlıurfa","Kahramanmaraş"]}],"op":"and"}`,
 		},
 		{
 			name: "plural units are accepted",
@@ -72,8 +82,11 @@ func TestCheckProblems(t *testing.T) {
 		{name: "root is not an object", in: `[]`, want: []string{" not_object"}},
 		{name: "unknown field", in: `{"op":"and","conditions":[{"field":"email","operator":"eq","value":"x"}]}`, want: []string{"/conditions/0/field unknown_field"}},
 		{name: "operator not allowed for type", in: `{"op":"and","conditions":[{"field":"last_cart_add_at","operator":"contains","value":1}]}`, want: []string{"/conditions/0/operator operator_not_allowed"}},
-		{name: "unknown enum value", in: `{"op":"and","conditions":[{"field":"city","operator":"eq","value":"Istanbol"}]}`, want: []string{"/conditions/0/value unknown_value"}},
-		{name: "injection attempt stays a value", in: `{"op":"and","conditions":[{"field":"city","operator":"eq","value":"'; DROP TABLE customers; --"}]}`, want: []string{"/conditions/0/value unknown_value"}},
+		{name: "unknown enum value", in: `{"op":"and","conditions":[{"field":"loyalty_tier","operator":"eq","value":"diamond"}]}`, want: []string{"/conditions/0/value unknown_value"}},
+		{name: "injection attempt stays a value", in: `{"op":"and","conditions":[{"field":"loyalty_tier","operator":"eq","value":"'; DROP TABLE customers; --"}]}`, want: []string{"/conditions/0/value unknown_value"}},
+		{name: "empty city", in: `{"op":"and","conditions":[{"field":"city","operator":"eq","value":"   "}]}`, want: []string{"/conditions/0/value value_type"}},
+		{name: "city that is too long", in: `{"op":"and","conditions":[{"field":"city","operator":"eq","value":"` + strings.Repeat("a", 61) + `"}]}`, want: []string{"/conditions/0/value value_type"}},
+		{name: "city that isn't text", in: `{"op":"and","conditions":[{"field":"city","operator":"in","value":["Bursa",34]}]}`, want: []string{"/conditions/0/value/1 value_type"}},
 		{name: "value missing", in: `{"op":"and","conditions":[{"field":"total_orders","operator":"gt"}]}`, want: []string{"/conditions/0 value_required"}},
 		{name: "value given to is_null", in: `{"op":"and","conditions":[{"field":"last_purchase_at","operator":"is_null","value":1}]}`, want: []string{"/conditions/0/value value_not_allowed"}},
 		{name: "wrong value type", in: `{"op":"and","conditions":[{"field":"cart_open","operator":"eq","value":"yes"}]}`, want: []string{"/conditions/0/value value_type"}},
@@ -107,9 +120,8 @@ func TestCheckProblems(t *testing.T) {
 }
 
 func TestProblemMessageSuggests(t *testing.T) {
-	_, problems := rule.Check([]byte(`{"op":"and","conditions":[{"field":"city","operator":"eq","value":"Istanbol"}]}`), cat)
-	want := "/conditions/0/value: Istanbol is not a value of city (did you mean İstanbul?); allowed: " +
-		"İstanbul, Ankara, İzmir, Bursa, Antalya, Adana, Konya, Gaziantep, Kayseri, Eskişehir"
+	_, problems := rule.Check([]byte(`{"op":"and","conditions":[{"field":"loyalty_tier","operator":"eq","value":"golld"}]}`), cat)
+	want := "/conditions/0/value: golld is not a value of loyalty_tier (did you mean gold?); allowed: bronze, silver, gold, platinum"
 	if got := problems.Error(); got != want {
 		t.Errorf("message = %q, want %q", got, want)
 	}
@@ -124,8 +136,8 @@ func TestHashSeesWindow(t *testing.T) {
 }
 
 func TestHashIgnoresSpelling(t *testing.T) {
-	a, _ := rule.Check([]byte(`{"op":"and","conditions":[{"field":"city","operator":"eq","value":"istanbul"}]}`), cat)
-	b, _ := rule.Check([]byte(`{"conditions":[{"value":"İSTANBUL","operator":"eq","field":"city"}],"op":"and"}`), cat)
+	a, _ := rule.Check([]byte(`{"op":"and","conditions":[{"field":"loyalty_tier","operator":"eq","value":"gold"}]}`), cat)
+	b, _ := rule.Check([]byte(`{"conditions":[{"value":"GOLD","operator":"eq","field":"loyalty_tier"}],"op":"and"}`), cat)
 	if a.Hash() != b.Hash() {
 		t.Error("equal rules have different hashes")
 	}

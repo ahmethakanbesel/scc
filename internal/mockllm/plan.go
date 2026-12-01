@@ -8,7 +8,9 @@ import (
 	"time"
 )
 
-var cities = []string{"İstanbul", "Ankara", "İzmir", "Bursa", "Antalya", "Adana", "Konya", "Gaziantep", "Kayseri", "Eskişehir"}
+// cities the mock recognizes in a brief. The catalog takes any city; the mock only knows these.
+var cities = []string{"İstanbul", "Ankara", "İzmir", "Bursa", "Antalya", "Adana", "Konya", "Gaziantep", "Kayseri", "Eskişehir",
+	"Düzce", "Bolu", "Trabzon", "Samsun", "Mersin", "Kocaeli", "Sakarya", "Muğla", "Diyarbakır", "Şanlıurfa"}
 
 func tag(msg, name string) string {
 	start := strings.Index(msg, "<"+name+">")

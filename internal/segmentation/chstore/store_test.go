@@ -149,6 +149,44 @@ func TestStore(t *testing.T) {
 		}
 	})
 
+	t.Run("city matches ignoring case and accents", func(t *testing.T) {
+		// The values are folded in Go and the column in ClickHouse; both must fold the same way.
+		tenantD := tenant.Trusted(uuid.MustParse("0190f4a8-0000-7000-8000-00000000000d"))
+		customers := []ingest.Customer{
+			{ID: 1, FirstName: "Elif", City: "Düzce", Language: "tr", Timezone: "Europe/Istanbul", SignupAt: asOf.AddDate(-1, 0, 0)},
+			{ID: 2, FirstName: "Emre", City: "ŞANLIURFA", Language: "tr", Timezone: "Europe/Istanbul", SignupAt: asOf.AddDate(-1, 0, 0)},
+			{ID: 3, FirstName: "Işıl", City: " İstanbul", Language: "tr", Timezone: "Europe/Istanbul", SignupAt: asOf.AddDate(-1, 0, 0)},
+		}
+		if err := s.UpsertCustomers(ctx, tenantD, customers, asOf); err != nil {
+			t.Fatal(err)
+		}
+		tests := []struct {
+			name string
+			cond string
+			want int64
+		}{
+			{name: "without Turkish letters", cond: `"operator":"eq","value":"duzce"`, want: 1},
+			{name: "upper case", cond: `"operator":"eq","value":"DÜZCE"`, want: 1},
+			{name: "stored in upper case", cond: `"operator":"eq","value":"Şanlıurfa"`, want: 1},
+			{name: "dotted capital I", cond: `"operator":"eq","value":"istanbul"`, want: 1},
+			{name: "list", cond: `"operator":"in","value":["SANLIURFA","İSTANBUL"]`, want: 2},
+			{name: "not", cond: `"operator":"neq","value":"Duzce"`, want: 2},
+			{name: "none of", cond: `"operator":"not_in","value":["düzce","istanbul"]`, want: 1},
+			{name: "a city nobody lives in", cond: `"operator":"eq","value":"Bolu"`, want: 0},
+		}
+		for _, tt := range tests {
+			t.Run(tt.name, func(t *testing.T) {
+				reach, err := s.Reach(ctx, tenantD, mustRule(t, `{"op":"and","conditions":[{"field":"city",`+tt.cond+`}]}`), asOf, 0)
+				if err != nil {
+					t.Fatal(err)
+				}
+				if reach.Total != tt.want {
+					t.Errorf("reach = %d, want %d", reach.Total, tt.want)
+				}
+			})
+		}
+	})
+
 	t.Run("another tenant sees nothing", func(t *testing.T) {
 		reach, err := s.Reach(ctx, tenantB, mustRule(t, `{"op":"and","conditions":[{"field":"total_orders","operator":"gte","value":0}]}`), asOf, 10)
 		if err != nil {

@@ -18,7 +18,7 @@ The catalog in `internal/segmentation/catalog` is the single source of truth. It
 
 | Field | Type | Operators | Notes |
 |---|---|---|---|
-| `city` | enum | `eq`, `neq`, `in`, `not_in` | Fixed list of values |
+| `city` | text | `eq`, `neq`, `in`, `not_in` | Any city, up to 60 characters; matched ignoring case and accents (DECISIONS.md, 40) |
 | `language` | enum | `eq`, `in` | Enabled languages |
 | `loyalty_tier` | enum | `eq`, `neq`, `in`, `not_in` | |
 | `total_orders` | number | `eq`, `gt`, `gte`, `lt`, `lte`, `between` | Optional `within` window |
@@ -87,7 +87,7 @@ The rule is part of the campaign plan. The plan format is described in [llm.md](
 | Layer | Where | Checks |
 |---|---|---|
 | 1. Structure | api (`platform/llmjson`) | Valid JSON, matches the JSON Schema (types, required fields, no extra properties, numeric and length limits) |
-| 2. Meaning | segmentation `POST /rules/validate` (`rule.Validate`) | Field exists; operator allowed for its type; value type fits; enum values matched ignoring case and Turkish accents with suggestions; depth and size limits |
+| 2. Meaning | segmentation `POST /rules/validate` (`rule.Validate`) | Field exists; operator allowed for its type; value type fits; enum values matched ignoring case and Turkish accents with suggestions; text values trimmed, 1 to 60 characters; depth and size limits |
 | 3. Business rules | api (`campaign`) | Channels allowed for the user; schedule in the future and within 90 days; at most `MAX_VARIANTS` variants with weights adding to 100; languages enabled |
 | 4. Result | segmentation preview | Warning when reach is 0 or the whole customer base |
 
@@ -117,7 +117,7 @@ SELECT count(),
        countIf(sms_consent AND phone != ''),
        countIf(email_consent AND email != '')
 FROM customer_features_v(tenant = {tenant:UUID})
-WHERE (city = {p0:String}
+WHERE (<folded city> = {p0:String}
   AND last_cart_add_at >= {as_of:DateTime64(3, 'UTC')} - toIntervalDay({p1:UInt16})
   AND cart_open = {p2:Bool})
 ```
@@ -134,6 +134,10 @@ customer_id IN (SELECT customer_id FROM purchases_v(tenant = {tenant:UUID})
 When a total of 0 satisfies the comparison (`lt`, `lte`, `eq 0`, …), customers with no purchase in
 the window have no row in the subquery, so the condition is written as `customer_id NOT IN (… HAVING
 NOT (…))` instead.
+
+A text field is compared folded on both sides: the parameter is `rule.Fold(value)` (`istanbul`), and
+`<folded city>` applies the same steps to the column: trim, `İ`/`I`/`ı` to `i`, `normalizeUTF8NFD`,
+remove combining marks, `lowerUTF8`. An integration test checks that both sides agree.
 
 Freezing a segment uses the same `WHERE` clause. The bitmap holds every matching customer; consent
 and contact are read again for each page, so the sender can record why a member was skipped

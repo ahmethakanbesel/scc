@@ -42,13 +42,13 @@ evaluation set's valid-output rate and plan match don't drop.
 ```
 prompts/
 ├── embed.go                         # package prompts: embeds every version
-├── plan_extraction/v1/
+├── plan_extraction/v1/, v2/         # v2: city is free text (DECISIONS.md, 40)
 │   ├── system.md                    # rules; {{catalog}} and {{schema}} slots
 │   └── examples/*.json              # worked examples, one with an unsupported request
 ├── content_generation/v1/
 │   ├── system.md
 │   └── schema.json
-├── plan_revision/v1/system.md       # current plan + instruction → {plan, changes}
+├── plan_revision/v1/, v2/system.md  # current plan + instruction → {plan, changes}
 └── content_revision/v1/system.md    # current content + instruction → content
 ```
 

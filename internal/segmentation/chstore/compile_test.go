@@ -63,8 +63,8 @@ func TestCompileGolden(t *testing.T) {
 }
 
 func TestValuesNeverReachSQL(t *testing.T) {
-	c := compile(mustRule(t, `{"op":"and","conditions":[{"field":"city","operator":"in","value":["Konya"]},{"field":"total_orders","operator":"lt","value":7}]}`))
-	for _, v := range []string{"Konya", "7"} {
+	c := compile(mustRule(t, `{"op":"and","conditions":[{"field":"city","operator":"in","value":["Konya"]},{"field":"total_orders","operator":"lt","value":7},{"field":"city","operator":"eq","value":"x'; DROP TABLE customers; --"}]}`))
+	for _, v := range []string{"Konya", "konya", "7", "DROP"} {
 		if strings.Contains(c.where, v) {
 			t.Errorf("value %q appears in the SQL text: %s", v, c.where)
 		}

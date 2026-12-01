@@ -61,7 +61,7 @@ func New(llm LLM, rules RuleChecker, cat Catalog, cfg Config) (*Composer, error)
 	}
 
 	var err error
-	if c.planPrompt, err = prompts.Load(prompts.PlanExtraction, 1); err != nil {
+	if c.planPrompt, err = prompts.Load(prompts.PlanExtraction, 2); err != nil {
 		return nil, err
 	}
 	if c.contentPrompt, err = prompts.Load(prompts.ContentGeneration, 1); err != nil {
@@ -86,7 +86,7 @@ func New(llm LLM, rules RuleChecker, cat Catalog, cfg Config) (*Composer, error)
 		"variables": variablesText(cat), "schema": string(contentSchema),
 	})
 
-	if c.revisePrompt, err = prompts.Load(prompts.PlanRevision, 1); err != nil {
+	if c.revisePrompt, err = prompts.Load(prompts.PlanRevision, 2); err != nil {
 		return nil, err
 	}
 	if c.contentRevise, err = prompts.Load(prompts.ContentRevision, 1); err != nil {

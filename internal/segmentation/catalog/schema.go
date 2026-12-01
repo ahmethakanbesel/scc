@@ -85,6 +85,7 @@ func (c *Catalog) variants(f Field) []variant {
 	}
 	window := c.window()
 	number := map[string]any{"type": "number", "minimum": 0}
+	text := map[string]any{"type": "string", "minLength": 1, "maxLength": MaxTextLen}
 	var vs []variant
 	add := func(ops []Operator, value map[string]any) {
 		if len(ops) > 0 {
@@ -95,6 +96,9 @@ func (c *Catalog) variants(f Field) []variant {
 	case Enum:
 		add(pick(Eq, Neq), map[string]any{"enum": f.Values})
 		add(pick(In, NotIn), map[string]any{"type": "array", "minItems": 1, "maxItems": c.limits.MaxInValues, "uniqueItems": true, "items": map[string]any{"enum": f.Values}})
+	case Text:
+		add(pick(Eq, Neq), text)
+		add(pick(In, NotIn), map[string]any{"type": "array", "minItems": 1, "maxItems": c.limits.MaxInValues, "items": text})
 	case Number:
 		add(pick(Eq, Gt, Gte, Lt, Lte), number)
 		add(pick(Between), map[string]any{"type": "object", "additionalProperties": false, "required": []string{"min", "max"},

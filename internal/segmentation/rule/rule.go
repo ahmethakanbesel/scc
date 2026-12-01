@@ -130,7 +130,7 @@ func encodeCondition(c Condition) map[string]any {
 		m["value"] = c.Value.Range
 	case c.Field.Type == catalog.Timestamp:
 		m["value"] = c.Value.Window
-	case c.Field.Type == catalog.Enum:
+	case c.Field.Type == catalog.Enum || c.Field.Type == catalog.Text:
 		m["value"] = c.Value.String
 	case c.Field.Type == catalog.Number:
 		m["value"] = c.Value.Number

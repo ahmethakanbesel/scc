@@ -865,3 +865,29 @@ through the same outbox (left for later; it still calls the sender directly).
 - Pause and cancel appear once the dispatch exists. A campaign whose handover failed for good stays
   `launched` with the error shown and nothing sent; handing it over again is a manual operation for now.
 - The job runs in the job runner, so it may use `tenant.Trusted` with the tenant from its arguments (32).
+
+## 40. City is free text, matched ignoring case and accents
+
+**Decision.** `city` is a `text` field: a rule may name any city. Rule checking trims the value and keeps
+its spelling; the compiler compares folded forms, so `rule.Fold` turns the value into lower case without
+accents (the Turkish dotted and dotless i as plain i) and the same expression folds the column in
+ClickHouse. "DÜZCE", "Duzce" and "düzce" all match a customer stored as "Düzce". The plan prompts (v2)
+ask Claude to write the city's own name without a case suffix ("Düzce'de" → "Düzce").
+
+**Why.** The field was an enum of the ten cities in the demo data. A brief naming any other city
+("Düzce'de …") couldn't be expressed, so the condition was dropped and reported as unsupported, and the
+plan went to every city. A real tenant's customers live in hundreds of places, spelled however its own
+system spells them.
+
+**Alternatives.** All 81 Turkish provinces as the enum (still closed: districts, other countries and
+the tenant's own spellings fail the same way). A world city catalog (tens of thousands of values in
+every prompt and schema, and still not the tenant's spellings). The tenant's distinct cities as the enum
+(values from customer data would go into the prompt, against 28).
+
+**Consequences.**
+- A misspelled or unknown city no longer fails checking; it reaches 0 customers, which the reach
+  preview shows (and warns about) before approval. "Did you mean" suggestions remain for enums only.
+- The fold runs per row at query time. If it shows up in preview latency, a materialized folded column
+  on `customers` is the next step.
+- Equal rules with different city spellings hash differently, so they don't share a preview cache
+  entry; the counts are the same.

@@ -498,5 +498,27 @@
       "discount": 15,
       "scheduled": false
     }
+  },
+  {
+    "name": "a city outside the demo data, spend in a window (TR)",
+    "brief": "Düzcede son 1 ay içinde 250 lira ve üzeri alışveriş yapmış kişiler yüzde 20 indirim kuponu gönder sms ile",
+    "mock": true,
+    "expect": {
+      "fields": [
+        "city",
+        "total_spent"
+      ],
+      "values": [
+        "Düzce"
+      ],
+      "windowed": [
+        "total_spent"
+      ],
+      "channels": [
+        "sms"
+      ],
+      "discount": 20,
+      "scheduled": false
+    }
   }
 ]

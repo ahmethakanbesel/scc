@@ -13,6 +13,7 @@ type Type string
 // Field types.
 const (
 	Enum      Type = "enum"
+	Text      Type = "text"
 	Number    Type = "number"
 	Timestamp Type = "timestamp"
 	Bool      Type = "bool"
@@ -40,6 +41,9 @@ const (
 
 // TakesNoValue reports whether the operator is used without a value.
 func (o Operator) TakesNoValue() bool { return o == IsNull || o == IsNotNull }
+
+// MaxTextLen is the longest value of a text field, in characters.
+const MaxTextLen = 60
 
 // Units of a relative time window.
 var Units = []string{"day", "week", "month"}
@@ -123,13 +127,11 @@ func (c *Catalog) Limits() Limits { return c.limits }
 
 var (
 	enumOps      = []Operator{Eq, Neq, In, NotIn}
+	textOps      = []Operator{Eq, Neq, In, NotIn}
 	numberOps    = []Operator{Eq, Gt, Gte, Lt, Lte, Between}
 	moneyOps     = []Operator{Gt, Gte, Lt, Lte, Between}
 	timestampOps = []Operator{WithinLast, NotWithinLast, IsNull, IsNotNull}
 )
-
-// Cities in the demo data set.
-var Cities = []string{"İstanbul", "Ankara", "İzmir", "Bursa", "Antalya", "Adana", "Konya", "Gaziantep", "Kayseri", "Eskişehir"}
 
 // LoyaltyTiers in the demo data set.
 var LoyaltyTiers = []string{"bronze", "silver", "gold", "platinum"}
@@ -139,7 +141,7 @@ func New(limits Limits, languages []string) *Catalog {
 	return &Catalog{
 		limits: limits,
 		fields: []Field{
-			{Name: "city", Type: Enum, Operators: enumOps, Values: Cities, Description: "City the customer lives in"},
+			{Name: "city", Type: Text, Operators: textOps, Description: "City the customer lives in, any city; matched ignoring case and accents"},
 			{Name: "language", Type: Enum, Operators: []Operator{Eq, In}, Values: slices.Clone(languages), Description: "Customer's preferred language"},
 			{Name: "loyalty_tier", Type: Enum, Operators: enumOps, Values: LoyaltyTiers, Description: "Loyalty programme tier"},
 			{Name: "total_orders", Type: Number, Operators: numberOps, Windowed: true, Description: "Number of purchases; ever, or with within only those in that recent window"},
