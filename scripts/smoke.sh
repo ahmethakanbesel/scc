@@ -20,7 +20,8 @@ V=$(curl -sf -b "$J" "$B/t/$T/campaigns/$ID" | json 'd["version"] if d["status"]
 V=$(curl -sf -b "$J" -X POST "$B/t/$T/campaigns/$ID/approve" -H 'Content-Type: application/json' -d "{\"version\":$V}" | json 'd["version"]')
 curl -sf -b "$J" -X POST "$B/t/$T/campaigns/$ID/launch" -H 'Content-Type: application/json' -d "{\"version\":$V}" >/dev/null
 for i in $(seq 1 60); do
-  SENT=$(curl -sf -b "$J" "$B/t/$T/campaigns/$ID/dispatch" | json 'sum(c["count"] for c in d["counts"] if c["status"] in ("sent","delivered","undelivered"))')
+  # 409 handing_over until the handover job has given the campaign to the sender (DECISIONS.md, 39).
+  SENT=$(curl -sf -b "$J" "$B/t/$T/campaigns/$ID/dispatch" | json 'sum(c["count"] for c in d["counts"] if c["status"] in ("sent","delivered","undelivered"))' 2>/dev/null || echo 0)
   echo "sent: $SENT"
   [ "$SENT" -gt 0 ] && exit 0
   sleep 2

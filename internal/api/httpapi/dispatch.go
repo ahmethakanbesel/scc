@@ -29,7 +29,15 @@ type Sender interface {
 	SetBreaker(ctx context.Context, channel, mode string) (snd.Breaker, error)
 }
 
-var errNotLaunched = errors.New("campaign was not launched")
+var (
+	errNotLaunched = errors.New("campaign was not launched")
+	errHandingOver = errors.New("campaign is being handed over to the sender")
+)
+
+// handoverFailedError is a launched campaign the sender never accepted (DECISIONS.md, 39).
+type handoverFailedError struct{ code string }
+
+func (e *handoverFailedError) Error() string { return "handover failed: " + e.code }
 
 // launched loads a campaign the actor may read and returns its dispatch id.
 func (s *Server) launched(ctx context.Context, id uuid.UUID, need access.Permission) (tenant.ID, campaign.Actor, uuid.UUID, error) {
@@ -44,7 +52,12 @@ func (s *Server) launched(ctx context.Context, id uuid.UUID, need access.Permiss
 	if err != nil {
 		return t, a, uuid.Nil, err
 	}
-	if c.DispatchID() == nil {
+	switch {
+	case c.HandingOver():
+		return t, a, uuid.Nil, errHandingOver
+	case c.HandoverError() != "":
+		return t, a, uuid.Nil, &handoverFailedError{code: c.HandoverError()}
+	case c.DispatchID() == nil:
 		return t, a, uuid.Nil, errNotLaunched
 	}
 	if need != access.ReadCampaigns && !a.Membership.AllowsChannels(c.Plan().Channels) {
@@ -76,7 +89,7 @@ func (l liveStream) VisitStreamDispatchResponse(w http.ResponseWriter) error { r
 // the browser goes away.
 func (s *Server) StreamDispatch(ctx context.Context, req api.StreamDispatchRequestObject) (api.StreamDispatchResponseObject, error) {
 	_, _, id, err := s.launched(ctx, req.CampaignId, access.ReadCampaigns)
-	if err != nil {
+	if err != nil && !errors.Is(err, errHandingOver) {
 		return nil, err
 	}
 	return liveStream{run: func(w http.ResponseWriter) error {
@@ -90,6 +103,34 @@ func (s *Server) StreamDispatch(ctx context.Context, req api.StreamDispatchReque
 		defer s.metrics.sse.Dec()
 		tick := time.NewTicker(time.Second)
 		defer tick.Stop()
+		send := func(event string, v any) bool {
+			b, _ := json.Marshal(v) // plain values
+			if _, err := w.Write([]byte("event: " + event + "\ndata: " + string(b) + "\n\n")); err != nil {
+				return false
+			}
+			_ = rc.Flush()
+			return true
+		}
+		// While the handover job runs, say so and wait for the dispatch to exist.
+		for id == uuid.Nil {
+			if !send("handover", map[string]string{"status": "pending"}) {
+				return nil
+			}
+			select {
+			case <-ctx.Done():
+				return nil
+			case <-tick.C:
+			}
+			_, _, id, err = s.launched(ctx, req.CampaignId, access.ReadCampaigns)
+			var failed *handoverFailedError
+			switch {
+			case errors.As(err, &failed):
+				send("handover", map[string]string{"status": "failed", "code": failed.code})
+				return nil
+			case err != nil && !errors.Is(err, errHandingOver):
+				return nil // the browser reconnects
+			}
+		}
 		for {
 			d, err := s.sender.Get(ctx, id)
 			if err != nil {

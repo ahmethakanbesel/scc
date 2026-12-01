@@ -28,6 +28,10 @@ const failed = ref<Message[]>([])
 const selected = ref<Set<string>>(new Set())
 const breakers = ref<Breaker[]>([])
 const busy = ref('')
+// Launch hands the campaign to the sender through a job; until it is accepted there is no dispatch
+// (DECISIONS.md, 39).
+const handover = ref<'pending' | 'failed' | null>(null)
+const handoverCode = ref('')
 let source: EventSource | null = null
 
 const channels = computed<string[]>(() => campaign.value?.plan?.channels ?? [])
@@ -79,7 +83,16 @@ async function loadBreakers() {
 function connect() {
   source?.close()
   source = new EventSource(`/api/t/${tenant}/campaigns/${id}/live`)
+  source.addEventListener('handover', (ev) => {
+    const data = JSON.parse((ev as MessageEvent).data) as { status: 'pending' | 'failed'; code?: string }
+    handover.value = data.status
+    if (data.status === 'failed') {
+      handoverCode.value = data.code ?? 'handover_unavailable'
+      source?.close()
+    }
+  })
   source.addEventListener('dispatch', (ev) => {
+    handover.value = null
     const prev = dispatch.value?.status
     dispatch.value = JSON.parse((ev as MessageEvent).data)
     if (prev !== dispatch.value?.status || finished.value) void loadFailed()
@@ -132,6 +145,11 @@ async function setBreaker(ch: string, mode: string) {
 
 onMounted(async () => {
   campaign.value = await api.get<Campaign>(`/t/${tenant}/campaigns/${id}`)
+  if (campaign.value.handover_error) {
+    handover.value = 'failed'
+    handoverCode.value = campaign.value.handover_error
+    return
+  }
   connect()
   await Promise.all([loadFailed(), loadBreakers()])
 })
@@ -160,7 +178,13 @@ onUnmounted(() => source?.close())
     </template>
 
     <template #body>
-      <USkeleton v-if="!dispatch || !campaign" class="h-64 w-full" />
+      <div v-if="handover === 'pending'" class="flex items-center gap-2 rounded border border-info/40 bg-info/5 p-3 text-[13px]" role="status">
+        <UIcon name="i-lucide-loader-circle" class="size-4 animate-spin" />{{ t('live.handing_over') }}
+      </div>
+      <div v-else-if="handover === 'failed'" class="rounded border border-error/40 bg-error/5 p-3 text-[13px]" role="alert">
+        {{ t(`live.${handoverCode}`) }}
+      </div>
+      <USkeleton v-else-if="!dispatch || !campaign" class="h-64 w-full" />
       <div v-else class="space-y-4">
         <div v-if="dispatch.status === 'paused' && dispatch.pause_reason" class="rounded border border-warning/40 bg-warning/5 p-3 text-[13px]" role="status">
           {{ t(`pause_reason.${dispatch.pause_reason}`) }}

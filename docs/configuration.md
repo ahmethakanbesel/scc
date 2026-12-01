@@ -102,6 +102,10 @@ In the tables below, **Default** is the `dev` value; the **Stage** column lists 
 | `UNSUBSCRIBE_SIGNING_KEY` | `dev-unsubscribe-key` | prod **required** | HMAC key for unsubscribe links |
 | `UNSUBSCRIBE_RATE_PER_MINUTE` | `30` | | Per IP |
 | `MAX_VARIANTS` | `10` | | Also goes into the LLM schema |
+| `OUTBOX_WORKERS` | `4` | | Launch handover jobs in parallel (DECISIONS.md, 39) |
+| `OUTBOX_MAX_ATTEMPTS` | `25` | test `3` | Handover attempts before the campaign is marked as not handed over |
+| `OUTBOX_BACKOFF_BASE` | `1s` | test `10ms` | |
+| `OUTBOX_BACKOFF_MAX` | `5m` | test `100ms` | |
 
 ## sender
 

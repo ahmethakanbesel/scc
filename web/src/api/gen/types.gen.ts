@@ -182,8 +182,15 @@ export type Campaign = {
     content_stale: boolean;
     approved_by?: string;
     approved_at?: string;
+    /**
+     * Set once the sender accepted the launched campaign
+     */
     dispatch_id?: string;
     launched_at?: string;
+    /**
+     * The sender refused the launched campaign or never accepted it; nothing is sent (DECISIONS.md, 39)
+     */
+    handover_error?: 'handover_rejected' | 'handover_unavailable';
     version: number;
     created_at: string;
     updated_at: string;

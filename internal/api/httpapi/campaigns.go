@@ -273,6 +273,10 @@ func (s *Server) toCampaign(_ context.Context, c *campaign.Campaign) (api.Campai
 		Pieces: make([]api.Piece, 0, len(st.Pieces)), ContentStale: c.ContentStale(), Version: st.Version,
 		CreatedAt: st.CreatedAt, UpdatedAt: st.UpdatedAt, DispatchId: st.DispatchID, LaunchedAt: st.LaunchedAt,
 	}
+	if st.HandoverError != "" {
+		e := api.CampaignHandoverError(st.HandoverError)
+		out.HandoverError = &e
+	}
 	if st.Plan != nil {
 		raw, err := json.Marshal(st.Plan)
 		if err != nil {

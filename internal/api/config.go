@@ -48,6 +48,11 @@ type Config struct {
 	UnsubscribeSigningKey    string        `env:"UNSUBSCRIBE_SIGNING_KEY" default:"dev-unsubscribe-key" required:"prod"`
 	UnsubscribeRatePerMinute int           `env:"UNSUBSCRIBE_RATE_PER_MINUTE" default:"30" desc:"Per IP"`
 	MaxVariants              int           `env:"MAX_VARIANTS" default:"10" desc:"Also goes into the LLM schema"`
+
+	OutboxWorkers     int           `env:"OUTBOX_WORKERS" default:"4" desc:"Launch handover jobs in parallel (DECISIONS.md, 39)"`
+	OutboxMaxAttempts int           `env:"OUTBOX_MAX_ATTEMPTS" default:"25" test:"3" desc:"Handover attempts before the campaign is marked as not handed over"`
+	OutboxBackoffBase time.Duration `env:"OUTBOX_BACKOFF_BASE" default:"1s" test:"10ms"`
+	OutboxBackoffMax  time.Duration `env:"OUTBOX_BACKOFF_MAX" default:"5m" test:"100ms"`
 }
 
 var efforts = []string{"low", "medium", "high"}

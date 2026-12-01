@@ -24,6 +24,7 @@ import (
 	"github.com/ahmethakanbesel/smart-campaign-composer/internal/platform/config"
 	"github.com/ahmethakanbesel/smart-campaign-composer/internal/platform/httpx"
 	"github.com/ahmethakanbesel/smart-campaign-composer/internal/platform/internaltoken"
+	"github.com/ahmethakanbesel/smart-campaign-composer/internal/platform/jobs"
 	"github.com/ahmethakanbesel/smart-campaign-composer/internal/platform/pg"
 	"github.com/ahmethakanbesel/smart-campaign-composer/internal/platform/run"
 	"github.com/ahmethakanbesel/smart-campaign-composer/internal/platform/valkey"
@@ -75,8 +76,19 @@ func New(ctx context.Context, cfg *Config, env run.Env) ([]run.Component, error)
 	if err != nil {
 		return nil, err
 	}
+	runner, err := jobs.New(ctx, cfg.DatabaseURL, int32(cfg.OutboxWorkers+2), jobs.Config{ //nolint:gosec // small
+		Queues:      map[string]int{campaign.HandoverQueue: cfg.OutboxWorkers},
+		MaxAttempts: cfg.OutboxMaxAttempts,
+		Backoff:     backoff(cfg.OutboxBackoffBase, cfg.OutboxBackoffMax),
+		Logger:      env.Log,
+		Registry:    env.Registry,
+	})
+	if err != nil {
+		return nil, err
+	}
 	audit := pgstore.NewAuditStore(db, env.Log)
-	campaigns := campaign.NewService(pgstore.NewCampaignStore(db), comp.get, settingsStore, sender, audit, cfg.LLMMaxConcurrency, now)
+	campaigns := campaign.NewService(pgstore.NewCampaignStore(db, runner), comp.get, settingsStore, sender, audit, cfg.LLMMaxConcurrency, now)
+	registerWorkers(runner, campaigns)
 	authSvc := auth.NewService(pgstore.NewAuthStore(db), cfg.SessionTTL, now)
 	keys := ingestkeys.NewService(pgstore.NewIngestKeyStore(db), now)
 	idem := httpapi.NewIdempotency(pgstore.NewIdempotencyStore(db), cfg.IdempotencyTTL, now, env.Log, env.Registry)
@@ -92,6 +104,7 @@ func New(ctx context.Context, cfg *Config, env run.Env) ([]run.Component, error)
 	return []run.Component{
 		func(ctx context.Context) error { return httpx.Serve(ctx, server, cfg.ShutdownTimeout) },
 		retention(db, cfg.LLMCallsRetention, now, env.Log),
+		runner.Run,
 		func(ctx context.Context) error { <-ctx.Done(); db.Close(); return rdb.Close() },
 	}, nil
 }

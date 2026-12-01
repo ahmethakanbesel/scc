@@ -87,6 +87,7 @@ func (s *Server) writeError(w http.ResponseWriter, r *http.Request, err error) {
 	var statusErr *campaign.StatusError
 	var invalidSettings *settings.InvalidError
 	var senderErr *senderclient.StatusError
+	var handoverFailed *handoverFailedError
 	switch {
 	case errors.Is(err, auth.ErrNoSession):
 		httpx.WriteError(w, http.StatusUnauthorized, "unauthenticated", nil)
@@ -117,6 +118,10 @@ func (s *Server) writeError(w http.ResponseWriter, r *http.Request, err error) {
 		httpx.WriteError(w, http.StatusUnprocessableEntity, "settings_invalid", map[string]any{"codes": invalidSettings.Codes})
 	case errors.Is(err, errNotLaunched):
 		httpx.WriteError(w, http.StatusConflict, "not_launched", nil)
+	case errors.Is(err, errHandingOver):
+		httpx.WriteError(w, http.StatusConflict, "handing_over", nil)
+	case errors.As(err, &handoverFailed):
+		httpx.WriteError(w, http.StatusConflict, "handover_failed", map[string]any{"reason": handoverFailed.code})
 	case errors.As(err, &senderErr):
 		httpx.WriteError(w, senderErr.Status, senderErr.Code, nil)
 	case errors.Is(err, composer.ErrUnavailable):

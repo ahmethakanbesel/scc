@@ -51,7 +51,9 @@
     "last_admin": "Her markada en az bir yönetici olmalı.",
     "own_admin_rights": "Kendini ya da kendi yönetici yetkini kaldıramazsın.",
     "already_member": "Bu kişinin zaten erişimi var.",
-    "member_invalid": "E-postayı, adı, rolü ve kanalları kontrol et."
+    "member_invalid": "E-postayı, adı, rolü ve kanalları kontrol et.",
+    "handing_over": "Kampanya hâlâ gönderim servisine aktarılıyor.",
+    "handover_failed": "Kampanya gönderim servisine aktarılamadı, hiçbir mesaj gönderilmedi."
   },
   "campaigns": {
     "title": "Kampanyalar",
@@ -290,7 +292,10 @@
     "retried": "{n} mesaj yeniden sıraya alındı.",
     "no_sends_yet": "Henüz gönderim yok.",
     "throughput_label": "Kanal başına saniyede gönderilen mesaj",
-    "peak": "en yüksek {n}/sn"
+    "peak": "en yüksek {n}/sn",
+    "handing_over": "Kampanya gönderim servisine aktarılıyor. Servis kabul eder etmez gönderim başlar.",
+    "handover_rejected": "Gönderim servisi bu kampanyayı reddetti, hiçbir mesaj gönderilmedi.",
+    "handover_unavailable": "Gönderim servisine uzun süre ulaşılamadı, hiçbir mesaj gönderilmedi."
   },
   "pause_reason": {
     "user": "Bir kullanıcı duraklattı.",

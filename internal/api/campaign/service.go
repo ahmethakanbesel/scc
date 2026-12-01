@@ -21,6 +21,8 @@ type Store interface {
 	Get(ctx context.Context, t tenant.ID, id uuid.UUID) (*Campaign, error)
 	List(ctx context.Context, t tenant.ID, limit int) ([]State, error)
 	Save(ctx context.Context, t tenant.ID, c *Campaign, expectVersion int) error
+	// SaveLaunched saves like Save and inserts the HandoverJob in the same transaction (outbox).
+	SaveLaunched(ctx context.Context, t tenant.ID, c *Campaign, expectVersion int) error
 	// SavePiece stores one piece without touching the campaign row; generation uses it so parallel
 	// calls don't conflict.
 	SavePiece(ctx context.Context, t tenant.ID, id uuid.UUID, p Piece) error
@@ -402,18 +404,51 @@ func (s *Service) Launch(ctx context.Context, t tenant.ID, a Actor, id uuid.UUID
 	if c.status != Approved {
 		return nil, &StatusError{Action: "launch", Status: c.status}
 	}
-	dispatchID, err := s.dispatcher.Dispatch(ctx, t, c)
-	if err != nil {
+	if err := c.Launch(s.now()); err != nil {
 		return nil, err
 	}
-	if err := c.Launch(dispatchID, s.now()); err != nil {
+	if err := s.store.SaveLaunched(ctx, t, c, version); err != nil {
 		return nil, err
 	}
-	if err := s.store.Save(ctx, t, c, version); err != nil {
-		return nil, err
-	}
-	s.audit.Record(ctx, t, a.UserID, "campaign.launched", "campaign", id.String(), map[string]any{"dispatch_id": dispatchID})
+	s.audit.Record(ctx, t, a.UserID, "campaign.launched", "campaign", id.String(), nil)
 	return c, nil
+}
+
+// HandOver gives a launched campaign to the sender (DECISIONS.md, 39). The job runner calls it until
+// it returns nil; last says no attempt follows. The sender creates one dispatch per campaign, so a
+// repeated call after a lost answer is harmless.
+func (s *Service) HandOver(ctx context.Context, t tenant.ID, id uuid.UUID, last bool) error {
+	c, err := s.store.Get(ctx, t, id)
+	if err != nil {
+		return err
+	}
+	if !c.HandingOver() {
+		return nil // done already, failed for good, or never launched
+	}
+	dispatchID, err := s.dispatcher.Dispatch(ctx, t, c)
+	var rejected *RejectedError
+	switch {
+	case errors.As(err, &rejected):
+		return s.handoverFailed(ctx, t, c, "handover_rejected")
+	case err != nil && last:
+		if ferr := s.handoverFailed(ctx, t, c, "handover_unavailable"); ferr != nil {
+			return ferr
+		}
+		return err
+	case err != nil:
+		return err
+	}
+	if err := c.HandedOver(dispatchID, s.now()); err != nil {
+		return err
+	}
+	return s.store.Save(ctx, t, c, c.Version())
+}
+
+func (s *Service) handoverFailed(ctx context.Context, t tenant.ID, c *Campaign, code string) error {
+	if err := c.HandoverFailed(code, s.now()); err != nil {
+		return err
+	}
+	return s.store.Save(ctx, t, c, c.Version())
 }
 
 // Cancel cancels a campaign that hasn't been launched.

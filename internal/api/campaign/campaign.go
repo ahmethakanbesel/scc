@@ -106,10 +106,12 @@ type Campaign struct {
 	approval   *Approval
 	dispatchID *uuid.UUID
 	launchedAt *time.Time
-	createdBy  uuid.UUID
-	createdAt  time.Time
-	updatedAt  time.Time
-	version    int
+	// handoverError is set when the sender refused the campaign or never accepted it (DECISIONS.md, 39).
+	handoverError string
+	createdBy     uuid.UUID
+	createdAt     time.Time
+	updatedAt     time.Time
+	version       int
 }
 
 // New starts a draft from a brief. Content is written in languages.
@@ -348,19 +350,71 @@ func (c *Campaign) Approve(by uuid.UUID, now time.Time) error {
 // Approval returns the approval, if any.
 func (c *Campaign) Approval() *Approval { return c.approval }
 
-// Launch hands the approved campaign to the sender.
-func (c *Campaign) Launch(dispatchID uuid.UUID, now time.Time) error {
+// Launch freezes the approved campaign for sending. The sender gets it afterwards through the
+// handover job (DECISIONS.md, 39).
+func (c *Campaign) Launch(now time.Time) error {
 	if c.status != Approved {
 		return &StatusError{Action: "launch", Status: c.status}
 	}
 	if c.approval == nil || c.approval.ContentHash != c.ContentHash() {
 		return &StatusError{Action: "launch", Status: Ready}
 	}
-	c.dispatchID, c.launchedAt = &dispatchID, &now
+	c.launchedAt = &now
 	c.status = Launched
 	c.touch(now)
 	return nil
 }
+
+// HandingOver reports whether the campaign was launched but the sender hasn't accepted it yet.
+func (c *Campaign) HandingOver() bool {
+	return c.status == Launched && c.dispatchID == nil && c.handoverError == ""
+}
+
+// HandedOver records the sender's dispatch. Recording the same dispatch again changes nothing.
+func (c *Campaign) HandedOver(dispatchID uuid.UUID, now time.Time) error {
+	if c.status != Launched || c.handoverError != "" {
+		return &StatusError{Action: "hand over", Status: c.status}
+	}
+	if c.dispatchID != nil {
+		if *c.dispatchID == dispatchID {
+			return nil
+		}
+		return &StatusError{Action: "hand over", Status: c.status}
+	}
+	c.dispatchID = &dispatchID
+	c.touch(now)
+	return nil
+}
+
+// HandoverFailed records that the sender refused the campaign or never accepted it; nothing is sent.
+func (c *Campaign) HandoverFailed(code string, now time.Time) error {
+	if !c.HandingOver() {
+		return &StatusError{Action: "fail the handover of", Status: c.status}
+	}
+	c.handoverError = code
+	c.touch(now)
+	return nil
+}
+
+// HandoverError is the reason the handover failed, or empty.
+func (c *Campaign) HandoverError() string { return c.handoverError }
+
+// HandoverQueue is the api's outbox queue.
+const HandoverQueue = "outbox"
+
+// HandoverJob gives a launched campaign to the sender. It is inserted in the launch transaction.
+type HandoverJob struct {
+	Tenant   uuid.UUID `json:"tenant"`
+	Campaign uuid.UUID `json:"campaign"`
+}
+
+// Kind names the job.
+func (HandoverJob) Kind() string { return "campaign_handover" }
+
+// RejectedError is the sender refusing a campaign; trying again won't help.
+type RejectedError struct{ Code string }
+
+func (e *RejectedError) Error() string { return "sender rejected the campaign: " + e.Code }
 
 // Cancel stops a campaign that hasn't been launched. A launched send is cancelled in the sender.
 func (c *Campaign) Cancel(now time.Time) error {
@@ -401,20 +455,21 @@ func (c *Campaign) Saved(version int) { c.version = version }
 
 // State is the stored form of a campaign.
 type State struct {
-	ID         uuid.UUID
-	Name       string
-	Brief      string
-	Status     Status
-	Plan       *composer.Plan
-	Languages  []string
-	Pieces     []Piece
-	Approval   *Approval
-	DispatchID *uuid.UUID
-	LaunchedAt *time.Time
-	CreatedBy  uuid.UUID
-	CreatedAt  time.Time
-	UpdatedAt  time.Time
-	Version    int
+	ID            uuid.UUID
+	Name          string
+	Brief         string
+	Status        Status
+	Plan          *composer.Plan
+	Languages     []string
+	Pieces        []Piece
+	Approval      *Approval
+	DispatchID    *uuid.UUID
+	LaunchedAt    *time.Time
+	HandoverError string
+	CreatedBy     uuid.UUID
+	CreatedAt     time.Time
+	UpdatedAt     time.Time
+	Version       int
 }
 
 // FromState rebuilds a campaign from storage.
@@ -422,7 +477,7 @@ func FromState(s State) *Campaign {
 	c := &Campaign{
 		id: s.ID, name: s.Name, brief: s.Brief, status: s.Status, plan: s.Plan, languages: s.Languages,
 		pieces: map[Key]*Piece{}, approval: s.Approval, dispatchID: s.DispatchID, launchedAt: s.LaunchedAt,
-		createdBy: s.CreatedBy, createdAt: s.CreatedAt, updatedAt: s.UpdatedAt, version: s.Version,
+		handoverError: s.HandoverError, createdBy: s.CreatedBy, createdAt: s.CreatedAt, updatedAt: s.UpdatedAt, version: s.Version,
 	}
 	for _, p := range s.Pieces {
 		cp := p
@@ -436,6 +491,6 @@ func (c *Campaign) State() State {
 	return State{
 		ID: c.id, Name: c.name, Brief: c.brief, Status: c.status, Plan: c.plan, Languages: c.languages,
 		Pieces: c.Pieces(), Approval: c.approval, DispatchID: c.dispatchID, LaunchedAt: c.launchedAt,
-		CreatedBy: c.createdBy, CreatedAt: c.createdAt, UpdatedAt: c.updatedAt, Version: c.version,
+		HandoverError: c.handoverError, CreatedBy: c.createdBy, CreatedAt: c.createdAt, UpdatedAt: c.updatedAt, Version: c.version,
 	}
 }

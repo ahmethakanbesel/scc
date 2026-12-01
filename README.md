@@ -50,8 +50,8 @@ make eval       # evaluation set against the real Claude API (needs ANTHROPIC_AP
 
 ## Not done yet
 
-- **Outbox for launch and unsubscribe:** both call the sender directly. A retry is safe, but they fail
-  while the sender is down instead of completing later.
+- **Outbox for unsubscribe:** the unsubscribe page calls the sender directly, so it asks the person to
+  try again while the sender is down. Launch already goes through an outbox (DECISIONS.md, 39).
 - **Prometheus and Grafana** aren't in Compose; every service exposes `/metrics`
   (docs/observability.md).
 

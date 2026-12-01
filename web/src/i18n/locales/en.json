@@ -51,7 +51,9 @@
     "last_admin": "Each brand needs at least one admin.",
     "own_admin_rights": "You can't remove yourself or your own admin rights.",
     "already_member": "This person already has access.",
-    "member_invalid": "Check the email, name, role and channels."
+    "member_invalid": "Check the email, name, role and channels.",
+    "handing_over": "The campaign is still being handed over to the sender.",
+    "handover_failed": "The campaign was not handed over to the sender; nothing was sent."
   },
   "campaigns": {
     "title": "Campaigns",
@@ -290,7 +292,10 @@
     "retried": "{n} messages queued again.",
     "no_sends_yet": "Nothing sent yet.",
     "throughput_label": "Messages sent per second for each channel",
-    "peak": "peak {n}/s"
+    "peak": "peak {n}/s",
+    "handing_over": "Handing the campaign over to the sender. Sending starts as soon as it accepts it.",
+    "handover_rejected": "The sender refused this campaign, so nothing was sent.",
+    "handover_unavailable": "The sender couldn't be reached for too long, so nothing was sent."
   },
   "pause_reason": {
     "user": "Paused by a user.",

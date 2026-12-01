@@ -56,7 +56,7 @@ type StatusError struct {
 
 func (e *StatusError) Error() string { return fmt.Sprintf("sender: %d %s", e.Status, e.Code) }
 
-func fail(r *http.Response, body []byte) error {
+func fail(r *http.Response, body []byte) *StatusError {
 	var e struct {
 		Code string `json:"code"`
 	}
@@ -111,7 +111,13 @@ func (c *Client) Dispatch(ctx context.Context, t tenant.ID, cp *campaign.Campaig
 		return uuid.Nil, err
 	}
 	if resp.JSON200 == nil {
-		return uuid.Nil, fail(resp.HTTPResponse, resp.Body)
+		err := fail(resp.HTTPResponse, resp.Body)
+		switch resp.StatusCode() {
+		case http.StatusBadRequest, http.StatusRequestEntityTooLarge, http.StatusUnprocessableEntity:
+			// The request itself is wrong; sending it again won't help (DECISIONS.md, 39).
+			return uuid.Nil, &campaign.RejectedError{Code: err.Code}
+		}
+		return uuid.Nil, err
 	}
 	return resp.JSON200.Id, nil
 }

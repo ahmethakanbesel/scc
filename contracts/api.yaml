@@ -365,6 +365,9 @@ paths:
     get:
       operationId: streamDispatch
       summary: Server-sent events with the dispatch every second (event `dispatch`)
+      description: |
+        While a launched campaign is being handed over to the sender, `handover` events are sent instead:
+        {"status": "pending"} every second, then {"status": "failed", "code": …} if it fails for good.
       parameters:
         - $ref: "#/components/parameters/Tenant"
         - $ref: "#/components/parameters/CampaignID"
@@ -975,8 +978,12 @@ components:
         content_stale: { type: boolean, description: The plan changed after the content was written }
         approved_by: { type: string }
         approved_at: { type: string, format: date-time }
-        dispatch_id: { type: string, format: uuid }
+        dispatch_id: { type: string, format: uuid, description: Set once the sender accepted the launched campaign }
         launched_at: { type: string, format: date-time }
+        handover_error:
+          type: string
+          enum: [handover_rejected, handover_unavailable]
+          description: The sender refused the launched campaign or never accepted it; nothing is sent (DECISIONS.md, 39)
         version: { type: integer }
         created_at: { type: string, format: date-time }
         updated_at: { type: string, format: date-time }

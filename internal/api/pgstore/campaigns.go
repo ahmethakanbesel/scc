@@ -11,25 +11,36 @@ import (
 
 	"github.com/ahmethakanbesel/smart-campaign-composer/internal/api/campaign"
 	"github.com/ahmethakanbesel/smart-campaign-composer/internal/api/composer"
+	"github.com/ahmethakanbesel/smart-campaign-composer/internal/platform/jobs"
 	"github.com/ahmethakanbesel/smart-campaign-composer/internal/platform/pg"
 	"github.com/ahmethakanbesel/smart-campaign-composer/internal/platform/tenant"
 )
 
 var _ campaign.Store = (*CampaignStore)(nil)
 
+// Enqueuer inserts a job inside a transaction (jobs.Runner).
+type Enqueuer interface {
+	InsertTx(ctx context.Context, tx pg.Tx, args jobs.Args, o jobs.Opts) error
+}
+
 // CampaignStore keeps campaigns, their content and approvals.
-type CampaignStore struct{ db *pg.DB }
+type CampaignStore struct {
+	db   *pg.DB
+	jobs Enqueuer
+}
 
-// NewCampaignStore returns the store.
-func NewCampaignStore(db *pg.DB) *CampaignStore { return &CampaignStore{db: db} }
+// NewCampaignStore returns the store; jobs receives the launch handover jobs.
+func NewCampaignStore(db *pg.DB, jobs Enqueuer) *CampaignStore {
+	return &CampaignStore{db: db, jobs: jobs}
+}
 
-const campaignCols = `id, name, brief, status, plan, languages, dispatch_id, launched_at, created_by, created_at, updated_at, version`
+const campaignCols = `id, name, brief, status, plan, languages, dispatch_id, launched_at, handover_error, created_by, created_at, updated_at, version`
 
 func scanCampaign(row pgx.Row) (campaign.State, error) {
 	var st campaign.State
 	var status string
 	var plan []byte
-	err := row.Scan(&st.ID, &st.Name, &st.Brief, &status, &plan, &st.Languages, &st.DispatchID, &st.LaunchedAt, &st.CreatedBy, &st.CreatedAt, &st.UpdatedAt, &st.Version)
+	err := row.Scan(&st.ID, &st.Name, &st.Brief, &status, &plan, &st.Languages, &st.DispatchID, &st.LaunchedAt, &st.HandoverError, &st.CreatedBy, &st.CreatedAt, &st.UpdatedAt, &st.Version)
 	if err != nil {
 		return st, err
 	}
@@ -110,6 +121,19 @@ func (s *CampaignStore) List(ctx context.Context, t tenant.ID, limit int) ([]cam
 
 // Save writes the campaign row, its pieces and a new approval, checking the version.
 func (s *CampaignStore) Save(ctx context.Context, t tenant.ID, c *campaign.Campaign, expectVersion int) error {
+	return s.save(ctx, t, c, expectVersion, nil)
+}
+
+// SaveLaunched saves a launched campaign and inserts its handover job in the same transaction, so the
+// launch and the intent to hand it over commit together (DECISIONS.md, 39).
+func (s *CampaignStore) SaveLaunched(ctx context.Context, t tenant.ID, c *campaign.Campaign, expectVersion int) error {
+	return s.save(ctx, t, c, expectVersion, func(tx pg.Tx) error {
+		return s.jobs.InsertTx(ctx, tx, campaign.HandoverJob{Tenant: t.UUID(), Campaign: c.ID()},
+			jobs.Opts{Queue: campaign.HandoverQueue, Unique: true})
+	})
+}
+
+func (s *CampaignStore) save(ctx context.Context, t tenant.ID, c *campaign.Campaign, expectVersion int, also func(tx pg.Tx) error) error {
 	st := c.State()
 	var plan []byte
 	if st.Plan != nil {
@@ -128,8 +152,8 @@ func (s *CampaignStore) Save(ctx context.Context, t tenant.ID, c *campaign.Campa
 			}
 		} else {
 			tag, err := tx.Exec(ctx, `UPDATE campaigns SET name = $2, status = $3, plan = $4, languages = $5, dispatch_id = $6,
-				launched_at = $7, updated_at = $8, version = version + 1 WHERE id = $1 AND version = $9`,
-				st.ID, st.Name, st.Status, plan, st.Languages, st.DispatchID, st.LaunchedAt, st.UpdatedAt, expectVersion)
+				launched_at = $7, updated_at = $8, handover_error = $10, version = version + 1 WHERE id = $1 AND version = $9`,
+				st.ID, st.Name, st.Status, plan, st.Languages, st.DispatchID, st.LaunchedAt, st.UpdatedAt, expectVersion, st.HandoverError)
 			if err != nil {
 				return err
 			}
@@ -158,6 +182,9 @@ func (s *CampaignStore) Save(ctx context.Context, t tenant.ID, c *campaign.Campa
 				id, st.ID, st.Approval.ContentHash, st.Approval.By, st.Approval.At); err != nil {
 				return err
 			}
+		}
+		if also != nil {
+			return also(tx)
 		}
 		return nil
 	})

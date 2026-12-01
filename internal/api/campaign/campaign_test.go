@@ -84,3 +84,58 @@ func TestPlanChangesKeepContentWhereTheyCan(t *testing.T) {
 		})
 	}
 }
+
+func TestHandover(t *testing.T) {
+	id, other := uuid.New(), uuid.New()
+	tests := []struct {
+		name        string
+		steps       func(c *campaign.Campaign) error
+		wantErr     bool
+		wantPending bool
+		wantID      *uuid.UUID
+	}{
+		{"launched waits for the sender", func(*campaign.Campaign) error { return nil }, false, true, nil},
+		{"handed over", func(c *campaign.Campaign) error { return c.HandedOver(id, now) }, false, false, &id},
+		{"same dispatch twice", func(c *campaign.Campaign) error {
+			if err := c.HandedOver(id, now); err != nil {
+				return err
+			}
+			return c.HandedOver(id, now)
+		}, false, false, &id},
+		{"another dispatch", func(c *campaign.Campaign) error {
+			if err := c.HandedOver(id, now); err != nil {
+				return err
+			}
+			return c.HandedOver(other, now)
+		}, true, false, &id},
+		{"failed, then a late dispatch", func(c *campaign.Campaign) error {
+			if err := c.HandoverFailed("handover_rejected", now); err != nil {
+				return err
+			}
+			return c.HandedOver(id, now)
+		}, true, false, nil},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			c := ready(t, plan("friendly", 30, composer.Variant{Key: "A", Angle: "urgency", Weight: 100}))
+			if err := c.Approve(uuid.New(), now); err != nil {
+				t.Fatal(err)
+			}
+			if err := c.Launch(now); err != nil {
+				t.Fatal(err)
+			}
+			err := tt.steps(c)
+			if (err != nil) != tt.wantErr || c.HandingOver() != tt.wantPending || (c.DispatchID() == nil) != (tt.wantID == nil) ||
+				(tt.wantID != nil && *c.DispatchID() != *tt.wantID) {
+				t.Errorf("err %v, handing over %v, dispatch %v", err, c.HandingOver(), c.DispatchID())
+			}
+		})
+	}
+}
+
+func TestLaunchNeedsApproval(t *testing.T) {
+	c := ready(t, plan("friendly", 30, composer.Variant{Key: "A", Angle: "urgency", Weight: 100}))
+	if err := c.Launch(now); err == nil || c.Status() != campaign.Ready {
+		t.Errorf("Launch() of an unapproved campaign = %v, status %s", err, c.Status())
+	}
+}

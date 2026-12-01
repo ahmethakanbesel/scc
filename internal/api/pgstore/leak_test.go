@@ -59,7 +59,7 @@ func TestStoresDontLeakAcrossTenants(t *testing.T) {
 	now := time.Now()
 
 	// Tenant A's data.
-	campaigns := pgstore.NewCampaignStore(db)
+	campaigns := pgstore.NewCampaignStore(db, failingEnqueuer{})
 	c := campaign.New(uuid.New(), "brief", []string{"tr"}, userA, now)
 	if err := c.SetPlan(composer.Plan{Name: "A", Segment: json.RawMessage(`{}`), Channels: []string{"sms"}, Variants: []composer.Variant{{Key: "A", Weight: 100}}}, now); err != nil {
 		t.Fatal(err)
@@ -101,6 +101,12 @@ func TestStoresDontLeakAcrossTenants(t *testing.T) {
 		{"campaign save", func() error {
 			if err := campaigns.Save(ctx, tb, c, c.Version()); !errors.Is(err, campaign.ErrVersion) {
 				return errors.New("B updated A's campaign")
+			}
+			return nil
+		}},
+		{"campaign launch", func() error {
+			if err := campaigns.SaveLaunched(ctx, tb, c, c.Version()); !errors.Is(err, campaign.ErrVersion) {
+				return errors.New("B launched A's campaign")
 			}
 			return nil
 		}},
