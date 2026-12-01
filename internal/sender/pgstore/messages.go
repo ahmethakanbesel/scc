@@ -131,11 +131,14 @@ func (s *Store) Waiting(ctx context.Context, channel string) ([]uuid.UUID, error
 func (s *Store) Admit(ctx context.Context, t tenant.ID, channel string, n int, now time.Time) (int, error) {
 	var admitted int
 	err := s.db.InTenant(ctx, t, func(tx pg.Tx) error {
-		rows, err := tx.Query(ctx, `UPDATE messages SET admitted_at = $3 WHERE id IN (
+		// The picked rows are materialized once: "WHERE id IN (SELECT … LIMIT n)" may run the subquery
+		// again and update more than n rows.
+		rows, err := tx.Query(ctx, `WITH picked AS MATERIALIZED (
 				SELECT m.id FROM messages m JOIN dispatches d ON d.id = m.dispatch_id
 				WHERE m.channel = $1 AND m.status = 'queued' AND m.admitted_at IS NULL AND d.status = 'sending'
 				ORDER BY m.created_at, m.id LIMIT $2 FOR UPDATE OF m SKIP LOCKED)
-			RETURNING id`, channel, n, now)
+			UPDATE messages SET admitted_at = $3 FROM picked WHERE messages.id = picked.id
+			RETURNING messages.id`, channel, n, now)
 		if err != nil {
 			return err
 		}
