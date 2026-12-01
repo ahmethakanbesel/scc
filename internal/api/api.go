@@ -63,7 +63,8 @@ func New(ctx context.Context, cfg *Config, env run.Env) ([]run.Component, error)
 	campaigns := campaign.NewService(pgstore.NewCampaignStore(db), comp.get, settingsStore, sender, audit, cfg.LLMMaxConcurrency, now)
 	authSvc := auth.NewService(pgstore.NewAuthStore(db), cfg.SessionTTL, now)
 	keys := ingestkeys.NewService(pgstore.NewIngestKeyStore(db), now)
-	srv := httpapi.New(authSvc, campaigns, settings.NewService(settingsStore), seg, sender, keys, audit, httpapi.Options{
+	idem := httpapi.NewIdempotency(pgstore.NewIdempotencyStore(db), cfg.IdempotencyTTL, now, env.Log, env.Registry)
+	srv := httpapi.New(authSvc, campaigns, settings.NewService(settingsStore), seg, sender, keys, idem, audit, httpapi.Options{
 		CookieSecure: cfg.CookieSecure, AllowScenario: env.Stage != config.Prod,
 	}, env.Log)
 

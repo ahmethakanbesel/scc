@@ -49,14 +49,15 @@ type Server struct {
 	seg       Segmentation
 	sender    Sender
 	keys      *ingestkeys.Service
+	idem      *Idempotency
 	audit     campaign.Auditor
 	opts      Options
 	log       *slog.Logger
 }
 
 // New returns the server.
-func New(a *auth.Service, c *campaign.Service, s *settings.Service, seg Segmentation, sender Sender, keys *ingestkeys.Service, audit campaign.Auditor, opts Options, log *slog.Logger) *Server {
-	return &Server{auth: a, campaigns: c, settings: s, seg: seg, sender: sender, keys: keys, audit: audit, opts: opts, log: log}
+func New(a *auth.Service, c *campaign.Service, s *settings.Service, seg Segmentation, sender Sender, keys *ingestkeys.Service, idem *Idempotency, audit campaign.Auditor, opts Options, log *slog.Logger) *Server {
+	return &Server{auth: a, campaigns: c, settings: s, seg: seg, sender: sender, keys: keys, idem: idem, audit: audit, opts: opts, log: log}
 }
 
 // Handler returns the HTTP handler.
@@ -75,7 +76,7 @@ func (s *Server) Handler() http.Handler {
 			httpx.WriteError(w, http.StatusBadRequest, "invalid_request", map[string]any{"detail": err.Error()})
 		},
 	})
-	return httpx.Chain(h, s.session, s.tenant)
+	return httpx.Chain(h, s.session, s.tenant, s.idem.Wrap)
 }
 
 // writeError maps domain errors to responses; anything else is a 500 and logged once, here.
