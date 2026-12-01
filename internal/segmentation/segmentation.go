@@ -18,6 +18,7 @@ import (
 	"github.com/ahmethakanbesel/smart-campaign-composer/internal/segmentation/chstore"
 	"github.com/ahmethakanbesel/smart-campaign-composer/internal/segmentation/httpapi"
 	"github.com/ahmethakanbesel/smart-campaign-composer/internal/segmentation/ingest"
+	"github.com/ahmethakanbesel/smart-campaign-composer/internal/segmentation/previewcache"
 	"github.com/ahmethakanbesel/smart-campaign-composer/internal/segmentation/snapshot"
 )
 
@@ -46,8 +47,13 @@ func New(ctx context.Context, cfg *Config, env run.Env) ([]run.Component, error)
 	env.Ready("clickhouse", store.Ping)
 
 	now := time.Now
+	rdb, err := valkey.Open(cfg.URL)
+	if err != nil {
+		return nil, err
+	}
+	env.Ready("valkey", valkey.Ping(rdb))
 	cat := NewCatalog(cfg)
-	previews := audience.NewService(store, nil, audience.Options{
+	previews := audience.NewService(store, previewcache.New(rdb, env.Registry), audience.Options{
 		MaxConcurrency: cfg.PreviewMaxConcurrency, Timeout: cfg.PreviewTimeout, CacheTTL: cfg.PreviewCacheTTL, Samples: cfg.PreviewSampleSize,
 	}, now)
 	snapshots := snapshot.NewService(store, cfg.SnapshotMaxConcurrency, 10*time.Minute, now, env.Log)
@@ -55,11 +61,6 @@ func New(ctx context.Context, cfg *Config, env run.Env) ([]run.Component, error)
 		MaxProperties: cfg.IngestMaxProperties, FutureClamp: cfg.IngestFutureClamp, MaxEventAge: cfg.IngestMaxEventAge,
 	}, now)
 	signer := internaltoken.New(cfg.AuthToken, time.Minute, now)
-	rdb, err := valkey.Open(cfg.URL)
-	if err != nil {
-		return nil, err
-	}
-	env.Ready("valkey", valkey.Ping(rdb))
 	keys := httpapi.NewIngestAuth(cfg.APIURL, signer, redis_rate.NewLimiter(rdb), cfg.IngestRatePerSecond, cfg.IngestKeyCacheTTL, now)
 	handler := httpapi.New(cat, previews, snapshots, intake, cfg.MembersPageMax, env.Log).Handler(signer, keys)
 	srv := httpx.NewServer(cfg.HTTPAddr, handler, cfg.Server)
