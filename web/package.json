@@ -8,7 +8,8 @@
     "build": "vue-tsc -b && vite build",
     "gen": "openapi-ts",
     "lint": "vue-tsc -b && bun scripts/check-i18n.ts",
-    "test": "vitest run"
+    "test": "vitest run",
+    "e2e": "playwright test"
   },
   "dependencies": {
     "@fontsource/jetbrains-mono": "5.3.0",
@@ -30,6 +31,7 @@
     "typescript": "6.0.3",
     "vite": "8.4.0",
     "vitest": "5.1.2",
-    "vue-tsc": "3.3.14"
+    "vue-tsc": "3.3.14",
+    "@playwright/test": "1.65.1"
   }
 }

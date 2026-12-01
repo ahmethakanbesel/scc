@@ -11,7 +11,8 @@ make up / make down     # docker compose stack
 make gen                # oapi-codegen (Go) + @hey-api (TS) from contracts/; never edit generated code
 make lint               # golangci-lint + bun lint
 make test               # go test ./... (unit + integration via testcontainers) + bun run test
-make smoke              # brief → sent messages against the running stack
+make smoke              # brief → sent messages against the running stack (API)
+make e2e                # the same in a browser with Playwright
 make migrate            # run each service's migrate command
 make eval               # LLM evaluation set
 make config-docs        # regenerate docs/configuration.md and .env.example from config structs

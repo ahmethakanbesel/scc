@@ -73,6 +73,10 @@ test: ## Unit and integration tests (integration tests need Docker)
 test-short: ## Unit tests only, no containers
 	go test -race -short -count=1 ./...
 
+.PHONY: e2e
+e2e: ## Playwright end-to-end test against the running stack
+	cd web && bunx playwright install chromium && bun run e2e
+
 .PHONY: smoke
 smoke: ## Brief → sent messages against the running stack
 	./scripts/smoke.sh

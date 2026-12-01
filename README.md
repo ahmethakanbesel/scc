@@ -32,6 +32,7 @@ so at night messages wait on the dashboard until morning; change them under Sett
 make test       # unit and integration tests (Docker required for integration tests)
 make lint       # golangci-lint, config docs check, frontend typecheck and i18n catalogs
 make smoke      # brief → sent messages against the running stack (scripts/smoke.sh)
+make e2e        # the same in a browser (Playwright)
 make eval       # evaluation set against the real Claude API (needs ANTHROPIC_API_KEY)
 ```
 

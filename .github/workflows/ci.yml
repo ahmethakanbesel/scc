@@ -96,6 +96,15 @@ jobs:
           docker compose ps
       - name: A campaign goes from brief to sent messages
         run: ./scripts/smoke.sh
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: 1.4.5
+      - name: The same in a browser (Playwright)
+        working-directory: web
+        run: |
+          bun install --frozen-lockfile
+          bunx playwright install --with-deps chromium
+          bun run e2e
       - name: Logs on failure
         if: failure()
         run: docker compose logs --no-color

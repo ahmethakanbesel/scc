@@ -1,0 +1,41 @@
+import { expect, test } from '@playwright/test'
+
+// The marketer's main path in the browser, against the mock LLM and provider. Quiet hours are switched
+// off first so the test doesn't depend on the time of day.
+test('brief to live sending', async ({ page, request }) => {
+  await page.goto('/login')
+  await page.getByLabel(/E-posta|Email/).fill('admin@example.com')
+  await page.getByLabel(/Şifre|Password/).fill('admin')
+  await page.getByRole('button', { name: /Giriş yap|Sign in/ }).click()
+  await expect(page).toHaveURL(/\/t\/acme-moda\/campaigns/)
+
+  // English UI for stable labels.
+  await page.getByRole('button', { name: 'EN' }).click()
+
+  const cookies = await page.context().cookies()
+  const headers = { Cookie: cookies.map((c) => `${c.name}=${c.value}`).join('; ') }
+  const settings = await (await request.get('/api/t/acme-moda/settings', { headers })).json()
+  await request.put('/api/t/acme-moda/settings', { headers, data: { ...settings, quiet_hours_start: null, quiet_hours_end: null } })
+
+  await page.goto('/t/acme-moda/campaigns/new')
+  await page.getByRole('textbox', { name: 'Brief' }).fill(
+    "Son 30 günde sepetine ürün ekleyip alışveriş yapmayan İstanbul'daki kullanıcılara %30 indirim hatırlatması gönder. İki versiyon dene, yarı yarıya.",
+  )
+  await page.getByRole('button', { name: 'Propose a plan' }).click()
+  await expect(page.getByText('Items left in cart')).toBeVisible({ timeout: 30_000 })
+  await expect(page.getByText('Matching')).toBeVisible()
+
+  await page.getByRole('button', { name: 'Write the content' }).click()
+  await expect(page.getByRole('button', { name: 'Approve' })).toBeVisible({ timeout: 60_000 })
+  await expect(page.getByText('Passes checks').first()).toBeVisible()
+
+  await page.getByRole('button', { name: 'Approve' }).click()
+  await page.getByRole('button', { name: 'Launch now' }).click()
+  await expect(page).toHaveURL(/\/live$/)
+  await expect(page.getByText('Messages per second')).toBeVisible()
+  await expect(page.getByText('Delivered').first()).toBeVisible()
+  await expect(async () => {
+    const sent = await page.locator('text=Sent').first().locator('xpath=following-sibling::div').first().innerText()
+    expect(Number(sent.replace(/\D/g, ''))).toBeGreaterThan(0)
+  }).toPass({ timeout: 60_000 })
+})
