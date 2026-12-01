@@ -148,6 +148,21 @@ services:
       api: { condition: service_healthy }
       segmentation: { condition: service_healthy }
 
+  web:
+    image: scc-web:${TAG:-dev}
+    build:
+      context: .
+      dockerfile: build/web.Dockerfile
+    restart: unless-stopped
+    depends_on:
+      api: { condition: service_healthy }
+    ports: ["127.0.0.1:8080:8080"]
+    healthcheck:
+      test: ["CMD", "wget", "-qO-", "http://127.0.0.1:8080/"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+
 volumes:
   postgres:
   clickhouse:

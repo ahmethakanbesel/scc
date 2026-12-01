@@ -1,0 +1,36 @@
+import { createI18n } from 'vue-i18n'
+import en from './locales/en.json'
+import tr from './locales/tr.json'
+
+export type Locale = 'tr' | 'en'
+
+const numberFormats = {
+  tr: { integer: { maximumFractionDigits: 0 }, percent: { style: 'percent', maximumFractionDigits: 1 } },
+  en: { integer: { maximumFractionDigits: 0 }, percent: { style: 'percent', maximumFractionDigits: 1 } },
+} as const
+
+const datetimeFormats = {
+  tr: {
+    short: { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit', timeZone: 'Europe/Istanbul', timeZoneName: 'short' },
+    time: { hour: '2-digit', minute: '2-digit', second: '2-digit', timeZone: 'Europe/Istanbul' },
+  },
+  en: {
+    short: { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit', timeZone: 'Europe/Istanbul', timeZoneName: 'short' },
+    time: { hour: '2-digit', minute: '2-digit', second: '2-digit', timeZone: 'Europe/Istanbul' },
+  },
+} as const
+
+export const i18n = createI18n({
+  legacy: false,
+  locale: (localStorage.getItem('scc_locale') as Locale) ?? 'tr',
+  fallbackLocale: 'en',
+  messages: { tr, en },
+  numberFormats: numberFormats as any,
+  datetimeFormats: datetimeFormats as any,
+})
+
+export function setLocale(l: Locale) {
+  i18n.global.locale.value = l
+  localStorage.setItem('scc_locale', l)
+  document.documentElement.lang = l
+}
