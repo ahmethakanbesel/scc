@@ -2,6 +2,9 @@ package dispatch
 
 import (
 	"html"
+
+	"github.com/ahmethakanbesel/smart-campaign-composer/internal/emailhtml"
+
 	"strconv"
 	"strings"
 )
@@ -43,6 +46,11 @@ var unsubscribeText = map[string]string{"tr": "Bu e-postaları almak istemiyorsa
 // emailHTML is the fixed email layout (FEATURES.md, F4): Claude writes fields, never HTML.
 func emailHTML(language, headline, body, button, preview, link, unsubscribe string) string {
 	var paragraphs strings.Builder
+	if emailhtml.IsHTML(body) {
+		// A hand-edited body: cleaned against the allowed tags, with customer values escaped.
+		paragraphs.WriteString(`<div style="font-size:16px;line-height:24px;color:#283146">` + emailhtml.Clean(body) + `</div>`)
+		body = ""
+	}
 	for _, p := range strings.Split(strings.ReplaceAll(body, "\r\n", "\n"), "\n\n") {
 		if p = strings.TrimSpace(p); p != "" {
 			paragraphs.WriteString(`<p style="margin:0 0 16px;font-size:16px;line-height:24px;color:#283146">` +

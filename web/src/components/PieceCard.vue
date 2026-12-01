@@ -2,6 +2,7 @@
 import { computed, ref } from 'vue'
 import { useI18n } from 'vue-i18n'
 import type { Piece } from '../api/client'
+import BodyEditor from './BodyEditor.vue'
 import Placeholdered from './Placeholdered.vue'
 import ProblemList from './ProblemList.vue'
 import StatusBadge from './StatusBadge.vue'
@@ -14,8 +15,16 @@ const order = computed(() => (props.piece.channel === 'sms' ? ['text'] : ['subje
 const editing = ref(false)
 const draft = ref<Record<string, string>>({})
 
+// A plain-text body becomes paragraphs when it is first edited in the rich-text editor.
+function toHTML(text: string) {
+  if (/<[a-z][\s\S]*>/i.test(text)) return text
+  const esc = (s: string) => s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
+  return text.split(/\n{2,}/).map((p) => `<p>${esc(p).replace(/\n/g, '<br>')}</p>`).join('')
+}
+const isHTML = (s: string) => /<[a-z][\s\S]*>/i.test(s)
+
 function edit() {
-  draft.value = Object.fromEntries(order.value.map((f) => [f, props.piece.fields[f] ?? '']))
+  draft.value = Object.fromEntries(order.value.map((f) => [f, f === 'body' ? toHTML(props.piece.fields[f] ?? '') : (props.piece.fields[f] ?? '')]))
   editing.value = true
 }
 function save() {
@@ -48,7 +57,9 @@ function save() {
             :title="t('piece.length_hint')"
           >{{ n(piece.lengths[f].length, 'integer') }} / {{ n(piece.lengths[f].limit, 'integer') }}</span>
         </div>
-        <Placeholdered :text="piece.fields[f] ?? ''" />
+        <!-- The body's HTML was cleaned on the server against the allowed tags. -->
+        <div v-if="f === 'body' && isHTML(piece.fields[f] ?? '')" class="prose-sm [&_li]:ms-4 [&_ol]:list-decimal [&_ul]:list-disc" v-html="piece.fields[f]" />
+        <Placeholdered v-else :text="piece.fields[f] ?? ''" />
       </div>
       <ProblemList :problems="piece.problems" />
       <UButton v-if="editable && Object.keys(piece.fields).length" size="xs" variant="ghost" icon="i-lucide-pencil" :label="t('piece.edit')" @click="edit" />
@@ -56,7 +67,8 @@ function save() {
 
     <form v-else class="space-y-3 p-3" @submit.prevent="save">
       <UFormField v-for="f in order" :key="f" :label="t(`field_name.${f}`)">
-        <UTextarea v-model="draft[f]" :rows="f === 'body' ? 5 : 2" autoresize class="w-full" />
+        <BodyEditor v-if="f === 'body'" v-model="draft[f]!" />
+        <UTextarea v-else v-model="draft[f]" :rows="2" autoresize class="w-full" />
       </UFormField>
       <p class="text-[12px] text-muted">{{ t('piece.placeholder_hint') }}</p>
       <div class="flex gap-2">

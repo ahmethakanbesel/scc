@@ -11,6 +11,7 @@ import (
 
 	"github.com/ahmethakanbesel/smart-campaign-composer/internal/api/access"
 	"github.com/ahmethakanbesel/smart-campaign-composer/internal/api/composer"
+	"github.com/ahmethakanbesel/smart-campaign-composer/internal/emailhtml"
 	"github.com/ahmethakanbesel/smart-campaign-composer/internal/platform/tenant"
 )
 
@@ -344,6 +345,9 @@ func (s *Service) UpdatePiece(ctx context.Context, t tenant.ID, a Actor, id uuid
 	c, err := s.load(ctx, t, id, version)
 	if err != nil {
 		return nil, err
+	}
+	if body, ok := fields["body"]; ok && k.Channel == "email" && emailhtml.IsHTML(body) {
+		fields["body"] = emailhtml.Clean(body) // edited in the rich-text editor
 	}
 	if err := c.SetPiece(k, fields, comp.CheckPiece(k.Channel, k.Language, fields), FromManual, s.now()); err != nil {
 		return nil, err

@@ -7,12 +7,14 @@ import (
 	"errors"
 	"fmt"
 	"hash/fnv"
+	"html"
 	"slices"
 	"strings"
 	"time"
 
 	"github.com/google/uuid"
 
+	"github.com/ahmethakanbesel/smart-campaign-composer/internal/emailhtml"
 	"github.com/ahmethakanbesel/smart-campaign-composer/internal/personalize"
 )
 
@@ -228,6 +230,9 @@ func (d *Dispatch) Render(channel, language, variant string, vars map[string]str
 		t, err := personalize.Parse(text)
 		if err != nil {
 			return "", err
+		}
+		if emailhtml.IsHTML(text) {
+			return t.RenderEscaped(all, MaxLens, html.EscapeString), nil
 		}
 		return t.Render(all, MaxLens), nil
 	}

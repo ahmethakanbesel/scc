@@ -105,6 +105,12 @@ func (t *Template) MaxLen(maxLens map[string]int) int {
 // Render fills in vars. An empty or missing value uses the default. Values longer than their maximum
 // are cut at a word boundary.
 func (t *Template) Render(vars map[string]string, maxLens map[string]int) string {
+	return t.RenderEscaped(vars, maxLens, func(s string) string { return s })
+}
+
+// RenderEscaped is Render with every filled-in value passed through escape, for templates that are
+// HTML: a customer's name must not become markup.
+func (t *Template) RenderEscaped(vars map[string]string, maxLens map[string]int, escape func(string) string) string {
 	var b strings.Builder
 	for _, p := range t.parts {
 		if p.name == "" {
@@ -118,7 +124,7 @@ func (t *Template) Render(vars map[string]string, maxLens map[string]int) string
 		if limit, ok := maxLens[p.name]; ok {
 			v = Truncate(v, limit)
 		}
-		b.WriteString(v)
+		b.WriteString(escape(v))
 	}
 	return b.String()
 }

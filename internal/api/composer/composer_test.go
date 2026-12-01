@@ -172,7 +172,8 @@ func TestCheckPiece(t *testing.T) {
 		{name: "suffix is fine in English", channel: "sms", lang: "en", fields: map[string]string{"text": "{{ first_name }}'s cart {{ link }}"}},
 		{name: "contact placeholders are not allowed", channel: "sms", lang: "tr", fields: map[string]string{"text": "{{ phone }} {{ link }}"}, want: []string{"unknown_variable"}},
 		{name: "good email", channel: "email", lang: "tr", fields: okEmail},
-		{name: "HTML in email body", channel: "email", lang: "tr", fields: merge(okEmail, "body", "<b>hi</b>"), want: []string{"html_not_allowed"}},
+		{name: "simple formatting in the email body", channel: "email", lang: "tr", fields: merge(okEmail, "body", "<p>Merhaba <strong>sen</strong></p>")},
+		{name: "unsafe HTML in the email body", channel: "email", lang: "tr", fields: merge(okEmail, "body", `<p onclick="x">hi</p><script>y</script>`), want: []string{"html_not_allowed"}},
 		{name: "link in email", channel: "email", lang: "tr", fields: merge(okEmail, "button", "{{ link }}"), want: []string{"unknown_variable"}},
 	}
 	for _, tt := range tests {

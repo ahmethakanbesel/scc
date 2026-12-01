@@ -66,3 +66,17 @@ func TestRender(t *testing.T) {
 		t.Errorf("email = %+v", email)
 	}
 }
+
+func TestHTMLBodyEscapesCustomerValues(t *testing.T) {
+	d := dispatch.FromState(dispatch.State{Pieces: map[string]map[string]string{
+		dispatch.PieceKey("email", "en", "A"): {"subject": "s", "preview": "p", "headline": "h", "button": "b",
+			"body": "<p>Hi <strong>{{ first_name }}</strong></p>"},
+	}})
+	r, err := d.Render("email", "en", "A", map[string]string{"first_name": `<img src=x onerror=alert(1)>`}, "L", "U")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(r.HTML, "<img") || !strings.Contains(r.HTML, "<strong>&lt;img") {
+		t.Errorf("customer value became markup: %s", r.HTML)
+	}
+}

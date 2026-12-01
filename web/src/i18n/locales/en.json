@@ -359,5 +359,12 @@
     "name": "Name",
     "saved": "Access updated.",
     "password_once": "{email} is new: give them this one-time password. It won't be shown again."
+  },
+  "editor": {
+    "bold": "Bold",
+    "italic": "Italic",
+    "underline": "Underline",
+    "bullets": "Bulleted list",
+    "numbers": "Numbered list"
   }
 }

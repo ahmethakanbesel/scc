@@ -11,6 +11,7 @@ export {}
 /* prettier-ignore */
 declare module 'vue' {
   export interface GlobalComponents {
+    BodyEditor: typeof import('./src/components/BodyEditor.vue')['default']
     IngestKeys: typeof import('./src/components/IngestKeys.vue')['default']
     Metric: typeof import('./src/components/Metric.vue')['default']
     PieceCard: typeof import('./src/components/PieceCard.vue')['default']

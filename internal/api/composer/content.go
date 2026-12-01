@@ -6,6 +6,7 @@ import (
 	"strings"
 	"unicode/utf8"
 
+	"github.com/ahmethakanbesel/smart-campaign-composer/internal/emailhtml"
 	"github.com/ahmethakanbesel/smart-campaign-composer/internal/personalize"
 )
 
@@ -84,6 +85,15 @@ func (c *Composer) CheckPiece(channel, language string, fields map[string]string
 	var out []Problem
 	check := func(field, text string, limit int, wantLink bool) {
 		path := "/" + channel + "/" + field
+		if field == "body" && emailhtml.IsHTML(text) {
+			// Hand edits may use simple formatting; anything outside the allowed tags is refused and
+			// the length counts the visible text.
+			if emailhtml.Clean(text) != text {
+				out = append(out, problem(path, CodeHTMLNotAllowed, "use only simple formatting: paragraphs, bold, italic, lists", nil))
+				return
+			}
+			text = emailhtml.Text(text)
+		}
 		if strings.TrimSpace(text) == "" {
 			out = append(out, problem(path, CodeEmpty, field+" must not be empty", nil))
 			return
@@ -108,9 +118,6 @@ func (c *Composer) CheckPiece(channel, language string, fields map[string]string
 		}
 		if !wantLink && hasLink {
 			out = append(out, problem(path, CodeUnknownVariable, "{{ link }} belongs only in the SMS; the email button links to it", map[string]any{"variable": "link"}))
-		}
-		if field == "body" && strings.ContainsAny(text, "<>") {
-			out = append(out, problem(path, CodeHTMLNotAllowed, "write plain text without HTML", nil))
 		}
 		if language == "tr" {
 			for _, name := range tpl.SuffixAfterPlaceholder() {
