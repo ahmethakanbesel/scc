@@ -239,6 +239,20 @@ func (s *Server) RetryMessages(ctx context.Context, req api.RetryMessagesRequest
 	return api.RetryMessages200JSONResponse{Queued: n}, nil
 }
 
+// Suppress records opt-outs.
+func (s *Server) Suppress(ctx context.Context, req api.SuppressRequestObject) (api.SuppressResponseObject, error) {
+	t, err := tenant.From(ctx)
+	if err != nil {
+		return nil, err
+	}
+	for _, sp := range req.Body.Suppressions {
+		if err := s.store.Suppress(ctx, t, sp.CustomerId, string(sp.Channel), sp.Reason); err != nil {
+			return nil, err
+		}
+	}
+	return api.Suppress200JSONResponse{Stored: len(req.Body.Suppressions)}, nil
+}
+
 // ListBreakers shows the circuit breakers.
 func (s *Server) ListBreakers(ctx context.Context, _ api.ListBreakersRequestObject) (api.ListBreakersResponseObject, error) {
 	out := api.ListBreakers200JSONResponse{Breakers: []api.Breaker{}}

@@ -121,6 +121,35 @@ paths:
                   queued: { type: integer }
         default: { $ref: "#/components/responses/Error" }
 
+  /suppressions:
+    post:
+      operationId: suppress
+      summary: Record opt-outs; they apply before the next provider call
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [suppressions]
+              additionalProperties: false
+              properties:
+                suppressions:
+                  type: array
+                  maxItems: 10000
+                  items: { $ref: "#/components/schemas/Suppression" }
+      responses:
+        "200":
+          description: Stored
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [stored]
+                properties:
+                  stored: { type: integer }
+        default: { $ref: "#/components/responses/Error" }
+
   /breakers:
     get:
       operationId: listBreakers
@@ -365,6 +394,14 @@ components:
         state: { type: string, enum: [closed, open, half_open] }
         mode: { type: string, enum: [auto, open, closed] }
         open_until: { type: string, format: date-time }
+
+    Suppression:
+      type: object
+      required: [customer_id, channel, reason]
+      properties:
+        customer_id: { type: integer, format: uint64 }
+        channel: { $ref: "#/components/schemas/Channel" }
+        reason: { type: string, maxLength: 64 }
 
     CallbackBatch:
       type: object

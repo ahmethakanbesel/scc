@@ -361,6 +361,13 @@ type Point struct {
 	Sent    int64     `json:"sent"`
 }
 
+// Suppression defines model for Suppression.
+type Suppression struct {
+	Channel    Channel `json:"channel"`
+	CustomerId uint64  `json:"customer_id"`
+	Reason     string  `json:"reason"`
+}
+
 // Variant defines model for Variant.
 type Variant struct {
 	Key    string `json:"key"`
@@ -398,6 +405,11 @@ type RetryMessagesJSONBody struct {
 // ControlDispatchParamsAction defines parameters for ControlDispatch.
 type ControlDispatchParamsAction string
 
+// SuppressJSONBody defines body for Suppress for application/json ContentType.
+type SuppressJSONBody struct {
+	Suppressions []Suppression `json:"suppressions"`
+}
+
 // SetBreakerJSONRequestBody defines body for SetBreaker for application/json ContentType.
 type SetBreakerJSONRequestBody SetBreakerJSONBody
 
@@ -409,6 +421,9 @@ type CreateDispatchJSONRequestBody = DispatchRequest
 
 // RetryMessagesJSONRequestBody defines body for RetryMessages for application/json ContentType.
 type RetryMessagesJSONRequestBody RetryMessagesJSONBody
+
+// SuppressJSONRequestBody defines body for Suppress for application/json ContentType.
+type SuppressJSONRequestBody SuppressJSONBody
 
 // RequestEditorFn is the function signature for the RequestEditor callback function
 type RequestEditorFn func(ctx context.Context, req *http.Request) error
@@ -551,6 +566,20 @@ type ClientInterface interface {
 
 	// ControlDispatch performs a POST /dispatches/{dispatch_id}/{action} (the `ControlDispatch` operationId) request.
 	ControlDispatch(ctx context.Context, dispatchId DispatchID, action ControlDispatchParamsAction, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	// SuppressWithBody Record opt-outs; they apply before the next provider call
+	//
+	// Takes any type of body and a specified content type.
+	//
+	// Corresponds with POST /suppressions (the `Suppress` operationId).
+	SuppressWithBody(ctx context.Context, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	// Suppress Record opt-outs; they apply before the next provider call
+	//
+	// Takes a body of the `application/json` content type.
+	//
+	// Corresponds with POST /suppressions (the `Suppress` operationId).
+	Suppress(ctx context.Context, body SuppressJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error)
 }
 
 // ListBreakers performs a GET /breakers (the `ListBreakers` operationId) request.
@@ -731,6 +760,40 @@ func (c *Client) RetryMessages(ctx context.Context, dispatchId DispatchID, body 
 // ControlDispatch performs a POST /dispatches/{dispatch_id}/{action} (the `ControlDispatch` operationId) request.
 func (c *Client) ControlDispatch(ctx context.Context, dispatchId DispatchID, action ControlDispatchParamsAction, reqEditors ...RequestEditorFn) (*http.Response, error) {
 	req, err := NewControlDispatchRequest(c.Server, dispatchId, action)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+// SuppressWithBody Record opt-outs; they apply before the next provider call
+//
+// Takes any type of body and a specified content type.
+//
+// Corresponds with POST /suppressions (the `Suppress` operationId).
+func (c *Client) SuppressWithBody(ctx context.Context, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewSuppressRequestWithBody(c.Server, contentType, body)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+// Suppress Record opt-outs; they apply before the next provider call
+//
+// Takes a body of the `application/json` content type.
+//
+// Corresponds with POST /suppressions (the `Suppress` operationId).
+func (c *Client) Suppress(ctx context.Context, body SuppressJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewSuppressRequest(c.Server, body)
 	if err != nil {
 		return nil, err
 	}
@@ -1115,6 +1178,46 @@ func NewControlDispatchRequest(server string, dispatchId DispatchID, action Cont
 	return req, nil
 }
 
+// NewSuppressRequest calls the generic Suppress builder with application/json body
+func NewSuppressRequest(server string, body SuppressJSONRequestBody) (*http.Request, error) {
+	var bodyReader io.Reader
+	buf, err := runtime.JSONMarshal(body)
+	if err != nil {
+		return nil, err
+	}
+	bodyReader = bytes.NewReader(buf)
+	return NewSuppressRequestWithBody(server, "application/json", bodyReader)
+}
+
+// NewSuppressRequestWithBody constructs an http.Request for the Suppress method, with any body, and a specified content type
+func NewSuppressRequestWithBody(server string, contentType string, body io.Reader) (*http.Request, error) {
+	var err error
+
+	serverURL, err := url.Parse(server)
+	if err != nil {
+		return nil, err
+	}
+
+	operationPath := "/suppressions"
+	if operationPath[0] == '/' {
+		operationPath = "." + operationPath
+	}
+
+	queryURL, err := serverURL.Parse(operationPath)
+	if err != nil {
+		return nil, err
+	}
+
+	req, err := http.NewRequest(http.MethodPost, queryURL.String(), body)
+	if err != nil {
+		return nil, err
+	}
+
+	req.Header.Add("Content-Type", contentType)
+
+	return req, nil
+}
+
 func (c *Client) applyEditors(ctx context.Context, req *http.Request, additionalEditors []RequestEditorFn) error {
 	for _, r := range c.RequestEditors {
 		if err := r(ctx, req); err != nil {
@@ -1234,6 +1337,20 @@ type ClientWithResponsesInterface interface {
 	//
 	// Returns a wrapper object for the known response body format(s).
 	ControlDispatchWithResponse(ctx context.Context, dispatchId DispatchID, action ControlDispatchParamsAction, reqEditors ...RequestEditorFn) (*ControlDispatchResponse, error)
+
+	// SuppressWithBodyWithResponse Record opt-outs; they apply before the next provider call
+	//
+	// Takes any type of body and a specified content type, and returns a wrapper object for the known response body format(s).
+	//
+	// Corresponds with POST /suppressions (the `Suppress` operationId).
+	SuppressWithBodyWithResponse(ctx context.Context, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*SuppressResponse, error)
+
+	// SuppressWithResponse Record opt-outs; they apply before the next provider call
+	//
+	// Takes a body of the `application/json` content type, and returns a wrapper object for the known response body format(s).
+	//
+	// Corresponds with POST /suppressions (the `Suppress` operationId).
+	SuppressWithResponse(ctx context.Context, body SuppressJSONRequestBody, reqEditors ...RequestEditorFn) (*SuppressResponse, error)
 }
 
 type ListBreakersResponse struct {
@@ -1664,6 +1781,58 @@ func (r ControlDispatchResponse) ContentType() string {
 	return ""
 }
 
+type SuppressResponse struct {
+	Body         []byte
+	HTTPResponse *http.Response
+	// JSON200 the response for an HTTP 200 `application/json` response
+	JSON200 *struct {
+		Stored int `json:"stored"`
+	}
+	// JSONDefault the response for an HTTP default `application/json` response
+	JSONDefault *Error
+}
+
+// GetJSON200 returns the response for an HTTP 200 `application/json` response
+func (r SuppressResponse) GetJSON200() *struct {
+	Stored int `json:"stored"`
+} {
+	return r.JSON200
+}
+
+// GetJSONDefault returns the response for an HTTP default `application/json` response
+func (r SuppressResponse) GetJSONDefault() *Error {
+	return r.JSONDefault
+}
+
+// GetBody returns the raw response body bytes
+func (r SuppressResponse) GetBody() []byte {
+	return r.Body
+}
+
+// Status returns HTTPResponse.Status
+func (r SuppressResponse) Status() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Status
+	}
+	return http.StatusText(0)
+}
+
+// StatusCode returns HTTPResponse.StatusCode
+func (r SuppressResponse) StatusCode() int {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.StatusCode
+	}
+	return 0
+}
+
+// ContentType is a convenience method to retrieve the Content-Type value from the HTTP response headers
+func (r SuppressResponse) ContentType() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Header.Get("Content-Type")
+	}
+	return ""
+}
+
 // ListBreakersWithResponse performs a GET /breakers (the `ListBreakers` operationId) request.
 //
 // Returns a wrapper object for the known response body format(s).
@@ -1810,6 +1979,32 @@ func (c *ClientWithResponses) ControlDispatchWithResponse(ctx context.Context, d
 		return nil, err
 	}
 	return ParseControlDispatchResponse(rsp)
+}
+
+// SuppressWithBodyWithResponse Record opt-outs; they apply before the next provider call
+//
+// Takes any type of body and a specified content type, and returns a wrapper object for the known response body format(s).
+//
+// Corresponds with POST /suppressions (the `Suppress` operationId).
+func (c *ClientWithResponses) SuppressWithBodyWithResponse(ctx context.Context, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*SuppressResponse, error) {
+	rsp, err := c.SuppressWithBody(ctx, contentType, body, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseSuppressResponse(rsp)
+}
+
+// SuppressWithResponse Record opt-outs; they apply before the next provider call
+//
+// Takes a body of the `application/json` content type, and returns a wrapper object for the known response body format(s).
+//
+// Corresponds with POST /suppressions (the `Suppress` operationId).
+func (c *ClientWithResponses) SuppressWithResponse(ctx context.Context, body SuppressJSONRequestBody, reqEditors ...RequestEditorFn) (*SuppressResponse, error) {
+	rsp, err := c.Suppress(ctx, body, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseSuppressResponse(rsp)
 }
 
 // ParseListBreakersResponse parses an HTTP response from a ListBreakersWithResponse call
@@ -2112,6 +2307,41 @@ func ParseControlDispatchResponse(rsp *http.Response) (*ControlDispatchResponse,
 	return response, nil
 }
 
+// ParseSuppressResponse parses an HTTP response from a SuppressWithResponse call
+func ParseSuppressResponse(rsp *http.Response) (*SuppressResponse, error) {
+	bodyBytes, err := io.ReadAll(rsp.Body)
+	defer func() { _ = rsp.Body.Close() }()
+	if err != nil {
+		return nil, err
+	}
+
+	response := &SuppressResponse{
+		Body:         bodyBytes,
+		HTTPResponse: rsp,
+	}
+
+	switch {
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 200:
+		var dest struct {
+			Stored int `json:"stored"`
+		}
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON200 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && true:
+		var dest Error
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSONDefault = &dest
+
+	}
+
+	return response, nil
+}
+
 // ServerInterface represents all server handlers.
 type ServerInterface interface {
 
@@ -2138,6 +2368,9 @@ type ServerInterface interface {
 
 	// (POST /dispatches/{dispatch_id}/{action})
 	ControlDispatch(w http.ResponseWriter, r *http.Request, dispatchId DispatchID, action ControlDispatchParamsAction)
+	// Suppress Record opt-outs; they apply before the next provider call
+	// (POST /suppressions)
+	Suppress(w http.ResponseWriter, r *http.Request)
 }
 
 // ServerInterfaceWrapper converts contexts to parameters.
@@ -2403,6 +2636,20 @@ func (siw *ServerInterfaceWrapper) ControlDispatch(w http.ResponseWriter, r *htt
 	handler.ServeHTTP(w, r)
 }
 
+// Suppress operation middleware
+func (siw *ServerInterfaceWrapper) Suppress(w http.ResponseWriter, r *http.Request) {
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.Suppress(w, r)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
 type UnescapedCookieParamError struct {
 	ParamName string
 	Err       error
@@ -2528,6 +2775,7 @@ func HandlerWithOptions(si ServerInterface, options StdHTTPServerOptions) http.H
 	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/dispatches/{dispatch_id}/{action}", wrapper.ControlDispatch)
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/dispatches/{dispatch_id}/messages", wrapper.ListMessages)
 	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/dispatches/{dispatch_id}/retry", wrapper.RetryMessages)
+	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/suppressions", wrapper.Suppress)
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/breakers", wrapper.ListBreakers)
 	m.HandleFunc(http.MethodPut+" "+options.BaseURL+"/breakers/{channel}", wrapper.SetBreaker)
 	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/callbacks", wrapper.ProviderCallback)
@@ -2917,6 +3165,47 @@ func (response ControlDispatchdefaultJSONResponse) VisitControlDispatchResponse(
 	return err
 }
 
+type SuppressRequestObject struct {
+	Body *SuppressJSONRequestBody
+}
+
+type SuppressResponseObject interface {
+	VisitSuppressResponse(w http.ResponseWriter) error
+}
+
+type Suppress200JSONResponse struct {
+	Stored int `json:"stored"`
+}
+
+func (response Suppress200JSONResponse) VisitSuppressResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type SuppressdefaultJSONResponse struct {
+	Body       Error
+	StatusCode int
+}
+
+func (response SuppressdefaultJSONResponse) VisitSuppressResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(response.StatusCode)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
 // StrictServerInterface represents all server handlers.
 type StrictServerInterface interface {
 
@@ -2943,6 +3232,9 @@ type StrictServerInterface interface {
 
 	// (POST /dispatches/{dispatch_id}/{action})
 	ControlDispatch(ctx context.Context, request ControlDispatchRequestObject) (ControlDispatchResponseObject, error)
+	// Suppress Record opt-outs; they apply before the next provider call
+	// (POST /suppressions)
+	Suppress(ctx context.Context, request SuppressRequestObject) (SuppressResponseObject, error)
 }
 
 // StrictHandlerFunc and StrictMiddlewareFunc are type aliases rather than
@@ -3221,47 +3513,80 @@ func (sh *strictHandler) ControlDispatch(w http.ResponseWriter, r *http.Request,
 	}
 }
 
+// Suppress operation middleware
+func (sh *strictHandler) Suppress(w http.ResponseWriter, r *http.Request) {
+	var request SuppressRequestObject
+
+	var body SuppressJSONRequestBody
+	if err := runtime.BindJSONBody(r, &body); err != nil {
+		sh.options.RequestErrorHandlerFunc(w, r, fmt.Errorf("can't decode JSON body: %w", err))
+		return
+	}
+	request.Body = &body
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.Suppress(ctx, request.(SuppressRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "Suppress")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(SuppressResponseObject); ok {
+		if err := validResponse.VisitSuppressResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
 // Base64 encoded, compressed with deflate, json marshaled OpenAPI spec.
 // Stored as a slice of fixed-width chunks rather than one concatenated
 // const string: with thousands of chunks the chained `+` fold is several
 // times slower for the Go compiler than parsing a slice literal.
 var swaggerSpec = []string{
-	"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",
-	"yxYq9eOk+XSq7Rxm/mn2aUZ3t7vfBwA=",
+	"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",
+	"/wYA",
 }
 
 // decodeSpec returns the embedded OpenAPI spec as raw JSON bytes,
