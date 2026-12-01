@@ -129,7 +129,7 @@ same key.
 stateDiagram-v2
     [*] --> draft
     draft --> ready: plan and content pass checks
-    ready --> draft: plan changed (content out of date)
+    ready --> draft: tone, values or variants changed (content out of date)
     ready --> approved: approve
     approved --> ready: content edited
     approved --> launched: launch now / schedule

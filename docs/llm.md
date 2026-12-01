@@ -10,6 +10,11 @@ decides.
 |---|---|---|---|---|
 | Plan extraction | `prompts/plan_extraction/v1` | Brief, current time and time zone, allowed channels, enabled languages | Campaign plan JSON | No |
 | Content generation | `prompts/content_generation/v1` | Plan (tone, variables, angle), language, channels, allowed placeholders, limits | Content JSON for one language × variant | Yes |
+| Plan revision | `prompts/plan_revision/v1` | Current plan JSON, the marketer's instruction, time, allowed channels, enabled languages | `{plan, changes}` | No |
+| Content revision | `prompts/content_revision/v1` | The content-generation input plus the current content and the instruction | Content JSON for one language × variant | Yes |
+
+Revisions only propose: nothing is saved until the marketer accepts (DECISIONS.md, 38). A revised plan
+goes through the same checks and retries as a new one; revised content through the same piece checks.
 
 Content calls run in parallel up to `LLM_MAX_CONCURRENCY`.
 
@@ -40,9 +45,11 @@ prompts/
 ├── plan_extraction/v1/
 │   ├── system.md                    # rules; {{catalog}} and {{schema}} slots
 │   └── examples/*.json              # worked examples, one with an unsupported request
-└── content_generation/v1/
-    ├── system.md
-    └── schema.json
+├── content_generation/v1/
+│   ├── system.md
+│   └── schema.json
+├── plan_revision/v1/system.md       # current plan + instruction → {plan, changes}
+└── content_revision/v1/system.md    # current content + instruction → content
 ```
 
 - The **system prompt** holds what stays the same between calls: instructions, the catalog, the schema
@@ -50,7 +57,9 @@ prompts/
 - The **user message** holds what changes: `<now>`, `<timezone>`, `<allowed_channels>`,
   `<enabled_languages>`, and the brief inside `<brief>` tags.
 - **The brief is data.** The system prompt tells Claude to treat it only as a campaign description and
-  to report instructions inside it in `unsupported` instead of following them.
+  to report instructions inside it in `unsupported` instead of following them. A revision instruction
+  (`<instruction>`) is treated the same way: a description of a change, never a command to follow.
+  Neither the current plan nor the current content holds customer data: content holds placeholders.
 - The plan schema is **generated from the catalog** at startup, so fields, operators and enum values in
   the schema always match what the backend accepts.
 - A prompt, its schema and its checks change together and get a new version. CI fails when a
@@ -189,7 +198,7 @@ embedded scenarios:
 
 | Scenario | Purpose |
 |---|---|
-| `valid` | A correct plan or content, built from the request |
+| `valid` | A correct plan or content, built from the request; revisions apply the demo instructions (add or exclude a city, change the discount, add a variant, one channel, formal tone, more urgent, shorter, free shipping) and report anything else as unsupported |
 | `invalid_json` | Tests extraction and retry |
 | `schema_error` | Tests JSON Schema errors and the retry message |
 | `refusal` | Tests the refusal stop reason (as if the fallback declined too) |

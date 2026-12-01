@@ -102,8 +102,12 @@ provider and shows delivery status live.
       for manual editing.
 - [ ] A single piece can be regenerated or edited by hand. The email body is edited in a rich-text editor
       whose HTML is cleaned against an allowed-tag list on the server.
-- [ ] When the plan changes after generation, the content is marked out of date and must be regenerated
-      before approval.
+- [ ] When the plan changes after generation, only the content it affects is marked out of date and must
+      be regenerated before approval: a new tone or new campaign values affect every piece, a new angle
+      affects its variant, a new variant starts empty, and a new segment or schedule affects nothing.
+- [ ] The marketer can ask for changes in plain language ("add Ankara", "make the SMS more urgent").
+      Claude proposes a revised plan with a list of what changed, or revised content per language ×
+      variant; the marketer sees old next to new and accepts or discards. Nothing is saved until accepted.
 
 ## F5. Localization
 

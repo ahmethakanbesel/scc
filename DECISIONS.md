@@ -42,6 +42,7 @@ Index:
 35. [Claude Sonnet 5.5 for both calls, set per call](#35-claude-sonnet-55-for-both-calls-set-per-call)
 36. [Deliveries are admitted round robin across tenants](#36-deliveries-are-admitted-round-robin-across-tenants)
 37. [Event intake goes through Kafka](#37-event-intake-goes-through-kafka)
+38. [Changes in plain language are proposals the marketer accepts](#38-changes-in-plain-language-are-proposals-the-marketer-accepts)
 
 ---
 
@@ -792,4 +793,34 @@ reference implementation).
   lag is visible in ClickHouse's `system.kafka_consumers`.
 - Future work: an overflow lane for a tenant that floods intake (as PostHog does), and a dead-letter
   replay tool.
+
+## 38. Changes in plain language are proposals the marketer accepts
+
+**Decision.** The marketer can type an instruction ("add Ankara", "make the SMS more urgent") on a
+campaign. Two new prompts handle it: `plan_revision/v1` returns the full revised plan and a list of
+changes; `content_revision/v1` rewrites the current content of the selected languages × variants,
+streamed like generation. Neither saves anything: the UI shows old next to new, and accepting goes
+through the normal plan or piece save, with its version check, checks, audit and withdrawn approval.
+Plan changes now mark content out of date only where they affect it: tone or campaign values → every
+piece; a variant's angle → that variant; a new variant → new empty pieces; segment, channels already
+written, or schedule → nothing.
+
+**Why.** Before this, the only ways to change a plan were editing the segment JSON or regenerating
+everything, and content could only be regenerated with the same prompt. Saying what is wrong is how
+marketers already brief each other, and it keeps the rule that Claude proposes and a human decides (10):
+a proposal never reaches customers without an explicit accept. Returning the full plan rather than a
+patch lets the revision reuse every plan check unchanged. Marking all content out of date on any plan
+change made a segment tweak cost a full regeneration and a new review.
+
+**Alternatives.** A JSON patch from the model (smaller output, but needs its own checks and can't
+reuse the plan schema). Applying revisions directly (faster, but bypasses review; rejected). A chat
+thread per campaign (richer, but history grows the prompt and the plan stays the source of truth
+anyway).
+
+**Consequences.**
+- Each proposal is one or more `llm_calls` rows (`prompt_id` = `plan_revision` / `content_revision`)
+  and an audit entry; accepting is audited like any edit.
+- The instruction is data like the brief: requests the catalog can't express go to `unsupported`. The
+  current plan and content carry no customer data, so (28) still holds.
+- An accepted content revision keeps `source = llm`; a hand edit afterwards makes it `manual`.
 
