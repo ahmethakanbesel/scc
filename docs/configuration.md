@@ -186,7 +186,7 @@ Tests that need a specific fault choose it with a request header instead of rely
 | `SIM_EVENTS_PER_SECOND` | `20` | |
 | `SIM_BATCH_INTERVAL` | `500ms` | The simulator sends its events in one batch per interval |
 | `SIM_OPTOUT_RATE` | `0.01` | |
-| `SIM_INGEST_KEYS` | empty | Ingest keys, one per tenant, comma-separated; empty uses the seeded dev keys |
+| `SIM_TENANTS` | `acme-moda,beta-market` | Seeded tenants the simulator produces activity for |
 | `SEED_CUSTOMERS` | `5000` | `make benchmark` raises it to 1M |
 | `SEED_EVENTS_PER_CUSTOMER` | `20` | |
 | `SEED_TENANTS` | `2` | Tenants seeded in dev and test (`acme-moda`, `beta-market`), each with its own customers, campaigns and users |
