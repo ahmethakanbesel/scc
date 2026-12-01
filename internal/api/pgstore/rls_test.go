@@ -47,7 +47,7 @@ func TestRowLevelSecurity(t *testing.T) {
 
 	// Inserts omit tenant_id; the column default fills it in.
 	if err := db.InTenant(ctx, ta, func(tx pg.Tx) error {
-		_, err := tx.Exec(ctx, `INSERT INTO campaigns (id, name, brief, created_by) VALUES ($1, 'c', 'b', $2)`, campaign, user)
+		_, err := tx.Exec(ctx, `INSERT INTO campaigns (id, name, brief, languages, created_by) VALUES ($1, 'c', 'b', '{tr}', $2)`, campaign, user)
 		return err
 	}); err != nil {
 		t.Fatalf("insert as tenant A: %v", err)
@@ -65,7 +65,7 @@ func TestRowLevelSecurity(t *testing.T) {
 		{name: "a query without a filter sees only its tenant", t: tb, sql: `SELECT count(*) FROM campaigns`, want: 0},
 		{name: "another tenant can't update the row", t: tb, sql: `UPDATE campaigns SET name = 'x' WHERE id = $1`, args: []any{campaign}, want: 0},
 		{name: "another tenant can't delete the row", t: tb, sql: `DELETE FROM campaigns WHERE id = $1`, args: []any{campaign}, want: 0},
-		{name: "writing another tenant's id is rejected", t: tb, sql: `INSERT INTO campaigns (tenant_id, id, name, brief, created_by) VALUES ($1, $2, 'c', 'b', $3)`, args: []any{a, uuid.New(), user}, want: -1},
+		{name: "writing another tenant's id is rejected", t: tb, sql: `INSERT INTO campaigns (tenant_id, id, name, brief, languages, created_by) VALUES ($1, $2, 'c', 'b', '{tr}', $3)`, args: []any{a, uuid.New(), user}, want: -1},
 		{name: "moving a row to another tenant is not allowed", t: ta, sql: `UPDATE campaigns SET tenant_id = $1 WHERE id = $2`, args: []any{b, campaign}, want: -1},
 		{name: "a child row can't point at another tenant's parent", t: tb, sql: `INSERT INTO campaign_content (campaign_id, channel, language, variant) VALUES ($1, 'sms', 'tr', 'A')`, args: []any{campaign}, want: -1},
 	}
