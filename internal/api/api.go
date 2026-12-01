@@ -89,6 +89,7 @@ func New(ctx context.Context, cfg *Config, env run.Env) ([]run.Component, error)
 	server := httpx.NewServer(cfg.HTTPAddr, mux, cfg.Server)
 	return []run.Component{
 		func(ctx context.Context) error { return httpx.Serve(ctx, server, cfg.ShutdownTimeout) },
+		retention(db, cfg.LLMCallsRetention, now, env.Log),
 		func(ctx context.Context) error { <-ctx.Done(); db.Close(); return rdb.Close() },
 	}, nil
 }
