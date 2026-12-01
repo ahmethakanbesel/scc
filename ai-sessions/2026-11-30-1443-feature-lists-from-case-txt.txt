@@ -1,0 +1,688 @@
+ ▐▛███▛█   Claude Code v2.1.333
+▝▜██████▀  Opus 5.5 · Claude Pro
+ ▝▝   ▝▝   ~/Code/case-studies/insider-smart-campaign-composer
+
+
+⏺ Next, breaker metrics: state, transitions, forced mode and shared-store
+  errors.
+
+  Ran 1 shell command (ctrl+o to expand)
+
+⏺ Next, delivery metrics. The domain reports through a small observer interface,
+  and the sender wiring implements it with Prometheus:
+
+  Ran 1 shell command (ctrl+o to expand)
+
+⏺ Next, segmentation: preview duration, rule-check failures, intake results and
+  ingest-key failures. The Kafka change touched intake, so first a look at the
+  current handlers:
+
+  Searched for 1 pattern, ran 2 shell commands (ctrl+o to expand)
+
+⏺ Now the api's own metrics (logins, live-dashboard connections, version
+  conflicts, LLM time to first token and retries), plus the mock provider's
+  injected faults:
+
+  Ran 1 shell command (ctrl+o to expand)
+
+⏺ Lint is clean. Comparing docs and code again in both directions:
+
+  Ran 1 shell command (ctrl+o to expand)
+
+⏺ Nine documented metrics aren't emitted and two Kafka metrics are undocumented;
+  I'll drop the nine rows, pointing to their replacements, and document the
+  Kafka ones. · summary
+
+  Ran 1 shell command (ctrl+o to expand)
+
+⏺ Every documented metric is now emitted. Checking them on a rebuilt stack after
+  a real send:
+
+  Ran 1 shell command (ctrl+o to expand)
+
+⏺ The metrics work on the live stack, and the route labels stay low-cardinality.
+  Updating the README's "Not done yet" section, then committing:
+
+  Ran 1 shell command (ctrl+o to expand)
+
+⏺ Everything on the list is done, and the tree is clean. On a freshly rebuilt
+  stack, all 24 Go test packages pass, both linters are clean, the web tests
+  pass, and the smoke and Playwright tests pass.
+
+  Done since your last message, one commit each:
+  - Unsubscribe: emails carry a signed link to a public page (one-click as
+    well); SMS ends with a reply keyword ("RET"/"STOP"). Both stop sending at
+    once and update consent in ClickHouse.
+  - Ingest keys: stored hashed, rate limited per key, and managed by admins in
+    Settings. The simulator uses them.
+  - Idempotency-Key: a repeated request gets the stored response back.
+  - LLM circuit breaker: the app fails fast with "AI provider unavailable" while
+    Claude keeps failing.
+  - Preview cache in Valkey.
+  - Consent re-check before sending messages that waited long. If segmentation
+    doesn't answer, the message waits.
+  - Retention: old LLM call logs and expired idempotency records are deleted
+    hourly.
+  - Users & roles page: a new user gets a one-time password, and the last admin
+    can't be removed.
+  - Leak tests: across all api stores, plus a check that another brand's URL
+    returns 404.
+  - make eval: six briefs, run against the mock in normal tests and against real
+    Claude with your key.
+  - Playwright: the browser test in make e2e and CI.
+  - Rich-text email body: cleaned on the server against a tag allowlist;
+    customer values are escaped.
+  - Metrics: every metric in docs/observability.md is now emitted; the few we
+    don't track were taken out of the doc. I checked them after a real send.
+
+  Two things you should know about:
+  - A build bug that only showed in a clean checkout: .gitignore was hiding two
+    vendored coverage.go files, so a fresh clone (CI's, for example) wouldn't
+    build. Fixed in 0cf4ffe.
+  - The Kafka agent you resumed committed event intake through Kafka (a40dab8,
+    decision 37). Its unfinished files deadlocked both our commits for a while,
+    because each pre-commit hook failed on the other's code. We worked it out
+    without skipping hooks: its commit carried the shared dependency, and mine
+    followed on top. Its design notes ended up inside my eval commit, because
+    that commit swept in files it had staged; the content is correct. It also
+    made de952d9, which only rewords a test.
+
+  What's left: putting launch and unsubscribe behind an outbox, as the
+  inbox/outbox report suggested. Today both call the sender directly: a retry is
+  safe, but they fail while the sender is down. The other open item is
+  ai-sessions/, which needs your session exports with the pasted API key
+  removed.
+
+  Should I build the outbox next?
+
+✻ Baked for 42m 55s · done 7:54
+
+❯ where will you use inbox/outbox?                                              
+
+⏺ Outbox means: write the intent in the same database transaction as the state
+  change, and let a durable job deliver it to the other service, retrying until
+  it succeeds. Inbox means: the receiver remembers what it has already
+  processed, so a repeated message changes nothing.
+
+  Outbox
+
+  Already in place, through River. Jobs are inserted in the same Postgres
+  transaction as the rows they act on:
+
+  ┌──────────────────────────────────┬──────────────────────────────────────┐
+  │              Where               │           Same transaction           │
+  ├──────────────────────────────────┼──────────────────────────────────────┤
+  │ Sender: create dispatch          │ dispatch row + freeze job            │
+  ├──────────────────────────────────┼──────────────────────────────────────┤
+  │ Sender: fan-out page             │ message rows + cursor + next page    │
+  │                                  │ job                                  │
+  ├──────────────────────────────────┼──────────────────────────────────────┤
+  │ Sender: feeder                   │ admitted_at + delivery jobs          │
+  ├──────────────────────────────────┼──────────────────────────────────────┤
+  │ Sender: suppression              │ suppression row + consent job to     │
+  │ (unsubscribe, STOP)              │ segmentation                         │
+  └──────────────────────────────────┴──────────────────────────────────────┘
+
+  Where I'd add one. Two places in the api call the sender directly in the
+  middle of a user action:
+
+  1. Launch. Today the api calls POST /dispatches and only then saves the
+     campaign as launched. If the sender is down, launch fails. If the api dies
+     between the two steps, the campaign looks unlaunched even though the
+     dispatch exists; a retry is safe, but the state is wrong until then. With
+     an outbox, the api would save the campaign as launched and queue a dispatch
+     job in the same transaction. The job creates the dispatch, which the
+     sender already makes once per campaign. Launch then always succeeds right
+     away, and the UI shows "handing over to the sender" until the job is done.
+  2. Unsubscribe link. Today, if the sender is down, the person sees "try again
+     later". For an opt-out that's the wrong answer: the request should be
+     recorded now and delivered later. With an outbox, the api writes an optout
+     row and a job in one transaction and confirms at once; the job calls the
+     sender's suppressions endpoint.
+
+  Both would need River in the api, which today has no job runner: a small
+  jobs.Runner on the api database, with River's tables added by the api's
+  migrate command.
+
+  Where I wouldn't add one:
+  - Plan and content generation: the marketer waits for the answer anyway, and a
+    failure is shown and can be retried.
+  - Previews and the catalog: reads only.
+  - Event intake: the caller is an outside system that retries on our per-event
+    retry result. With Kafka, the log already plays the outbox's role.
+  - Provider calls: delivery jobs already are the outbox; the provider's
+    idempotency key covers repeats.
+
+  Inbox
+
+  Already in place everywhere a message can arrive twice:
+
+  ┌──────────────────────┬──────────────────────────────────────────────────┐
+  │       Receiver       │           What makes a repeat harmless           │
+  ├──────────────────────┼──────────────────────────────────────────────────┤
+  │ Sender: provider     │ provider_events unique on the provider's event   │
+  │ callbacks            │ id; statuses only move forward                   │
+  ├──────────────────────┼──────────────────────────────────────────────────┤
+  │ Sender: create       │ one dispatch per campaign id                     │
+  │ dispatch             │                                                  │
+  ├──────────────────────┼──────────────────────────────────────────────────┤
+  │                      │ unique (tenant, dispatch, customer, channel);    │
+  │ Sender: messages     │ the provider deduplicates on                     │
+  │                      │ message_id:generation                            │
+  ├──────────────────────┼──────────────────────────────────────────────────┤
+  │ Sender: suppressions │ unique (tenant, customer, channel)               │
+  ├──────────────────────┼──────────────────────────────────────────────────┤
+  │                      │ ClickHouse collapses a repeated event_id;        │
+  │ Segmentation: events │ Idempotency-Key doubles as the insert            │
+  │                      │ deduplication token                              │
+  ├──────────────────────┼──────────────────────────────────────────────────┤
+  │ Segmentation:        │                                                  │
+  │ consent from         │ change id derived from the opt-out               │
+  │ opt-outs             │                                                  │
+  ├──────────────────────┼──────────────────────────────────────────────────┤
+  │ Segmentation:        │ idempotent by snapshot id with a fixed as_of     │
+  │ snapshots            │                                                  │
+  ├──────────────────────┼──────────────────────────────────────────────────┤
+  │ api: browser         │ stored Idempotency-Key responses                 │
+  │ requests             │                                                  │
+  └──────────────────────┴──────────────────────────────────────────────────┘
+
+  Nothing new is needed on the inbox side. The outbox jobs above would rely on
+  the receivers' existing deduplication: one dispatch per campaign, and unique
+  suppressions.
+
+  Recommendation: add the outbox for launch and unsubscribe, as one small
+  decision (38) plus River in the api. That closes the last two places where a
+  short sender outage turns into a user-facing failure. It's about half a day.
+
+  Should I go ahead?
+
+✻ Churned for 13s · done 7:56
+
+❯ should we add support for natural language campaign revisions?                
+  ⎿  You've hit your 5-hour limit · resets 11am (Europe/Istanbul)
+
+❯ retry                                                                         
+
+⏺ Yes, I'd add it. Today a marketer who wants a change has two options: edit the
+  segment JSON or plan fields by hand, or regenerate a piece with the same
+  prompt. Neither lets them just say what's wrong. Revisions in plain language
+  fit the product's idea ("Claude suggests, the human decides"), and they'd show
+  well in the demo.
+
+  I'm reading your "retry" as "write it again with my feedback". A revision
+  covers that, so the "Write again" button would get an optional instruction
+  field. If you meant something else by it, tell me.
+
+  What it would look like
+
+  A revision box on the campaign page takes instructions like:
+  - "Exclude customers who bought in the last week" or "Add Ankara" (the plan)
+  - "Make the SMS more urgent" or "Mention free shipping in variant B" (the
+    content)
+  - "Add a third variant aimed at loyalty, split 40/30/30" (both)
+
+  How it would work
+
+  1. Plan revision: a new prompt version (plan_revision/v1) gets the current
+     plan JSON and the instruction. It returns the full revised plan plus a
+     short list of what changed. The revised plan goes through the same checks
+     as a new one: schema, segment rule, channels, weights, schedule, with
+     retries carrying the problems back.
+  2. Content revision: the content prompt gets the current text, the instruction
+     and the pieces in scope: one piece, one language or variant, or
+     everything. The same length, placeholder and suffix checks apply.
+  3. Nothing applies itself. The marketer sees a diff (old vs new segment, reach
+     before and after, old vs new text) and accepts or discards it. Accepting
+     goes through the normal save with the version check, withdraws an approval,
+     and is audited. Every call lands in llm_calls.
+  4. Content goes out of date only where it should. Today any plan change marks
+     all content stale. With revisions:
+     - Segment or schedule changed: content stays valid.
+     - Tone or campaign values changed: every piece is out of date.
+     - Variant added: only the new pieces are written.
+  5. The instruction is data, like the brief. Requests the catalog can't express
+     go into unsupported, as now.
+
+  Cost and order
+
+  About a day: the prompt and checks, two endpoints, the diff UI, smarter
+  staleness, and tests with mock scenarios plus a few eval cases.
+
+  I'd build revisions before the outbox. Reviewers will notice revisions; the
+  outbox protects against a short sender outage, which the safe retry already
+  mostly covers.
+
+  Should I go ahead with revisions first, then the outbox?
+
+✻ Baked for 21s · done 11:25
+
+❯ yes, go ahead                                                                 
+  clear or compact context if appropiate                                        
+
+⏺ I can't clear or compact the context myself; it's compacted automatically when
+  it gets long, and nothing is lost. Starting on revisions now, beginning with
+  the two new prompt versions.
+
+  Ran 2 shell commands (ctrl+o to expand)
+
+⏺ I'm now writing RevisePlan, which returns the full revised plan with a change
+  list, and GenerateContent for content revisions, both using the same checks. 
+  · summary
+
+  Ran 1 shell command (ctrl+o to expand)
+
+⏺ Now I'm teaching the mock LLM both revision prompts by keyword, covering city,
+  discount, variant, channel, urgency, length and free shipping. · summary
+
+  Ran 1 shell command (ctrl+o to expand)
+
+⏺ Testing both revisions through the real SDK adapter against the mock:
+
+  Ran 1 shell command (ctrl+o to expand)
+
+⏺ Revisions now run through the real adapter, and I'm moving on to the campaign
+  side with smarter staleness in SetPlan. Segment or schedule changes keep
+  content valid, while tone or campaign value changes mark everything stale. 
+  · summary
+  Ran 1 shell command (ctrl+o to expand)
+
+⏺ Now the service use cases. Proposing a plan revision saves nothing. Content
+  revisions stream proposals without saving them; accepting goes through the
+  normal save with its version check.
+
+  Ran 1 shell command (ctrl+o to expand)
+
+⏺ Adding both endpoints to the contract, and marking accepted revisions as
+  Claude's writing rather than a hand edit:
+
+  Ran 1 shell command (ctrl+o to expand)
+  ⎿  Read internal/segmentation/chstore/migrations/00001_customers.sql (196 
+     lines)
+  ⎿  Referenced file internal/api/campaign/service.go
+  ⎿  Read contracts/sender.yaml (423 lines)
+  ⎿  Read internal/sender/pgstore/messages.go (173 lines)
+  ⎿  Read internal/sender/pgstore/stats.go (232 lines)
+
+⏺ Task "Start the Nuxt UI mock dev server" still running in background
+
+⏺ Task "Start the web dev server on port 5174" still running in background
+  ⎿  Skills restored (impeccable, claude-api, anthropic-skills:docs)
+
+⏺ Backend compiles and lints clean. Running the api tests before starting on the
+  UI:
+
+  Ran 1 shell command (ctrl+o to expand)
+
+⏺ Every new endpoint needs a leak test, so next I'm checking how the existing
+  httpapi tests are set up:
+
+  Ran 1 shell command (ctrl+o to expand)
+
+⏺ The tenant middleware is covered, so the leak test belongs at the service
+  level against real Postgres. I'm checking how leak_test.go builds its fixtures
+  next. · summary
+
+  Ran 2 shell commands (ctrl+o to expand)
+
+⏺ I'll add revision cases that go through campaign.Service. Checking its
+  constructor:
+
+  Searched for 2 patterns, ran 1 shell command (ctrl+o to expand)
+
+⏺ Leak cases pass. Before committing the backend, I'm checking whether any
+  decision says a plan change makes all content out of date:
+
+  Searched for 1 pattern, ran 1 shell command (ctrl+o to expand)
+
+⏺ I'll record this as decision 38 and update FEATURES, architecture and
+  docs/llm.md. First, how docs/llm.md describes the prompts:
+
+  Searched for 1 pattern, ran 2 shell commands (ctrl+o to expand)
+
+⏺ Decision 13 is about segmentation, not human review, so that reference is
+  wrong. Looking for the right one:
+
+  Searched for 1 pattern, ran 2 shell commands (ctrl+o to expand)
+
+⏺ Checking whether DECISIONS.md has an index at the top that needs the new
+  entry:
+
+  Ran 2 shell commands (ctrl+o to expand)
+
+⏺ Lint is clean and the generated types are up to date. Committing in two parts,
+  the decision first:
+
+  Ran 1 shell command (ctrl+o to expand)
+
+⏺ Both are committed. Now the UI. Looking at how the campaign page shows the
+  plan and consumes the generation stream:
+
+  Searched for 1 pattern, read 2 files, ran 1 shell command (ctrl+o to expand)
+
+⏺ I'm building a reusable instruction box, a plan proposal panel showing old
+  versus new values and reach, and per-row Accept/Discard proposals, starting
+  with the components. · summary
+
+  Searched for 1 pattern, ran 1 shell command (ctrl+o to expand)
+
+⏺ Now the page wiring:
+
+  Ran 1 shell command (ctrl+o to expand)
+
+⏺ Type checks and i18n parity pass. Rebuilding the stack so I can try it in the
+  browser:
+  Ran 1 shell command (ctrl+o to expand)
+
+⏺ The stack is healthy. Trying the flow in the browser:
+
+  Called claude-in-chrome (ctrl+o to expand)
+
+⏺ I'll create a test campaign through the API using the seed account, then open
+  it in the browser:
+
+  Searched for 1 pattern, ran 2 shell commands (ctrl+o to expand)
+
+⏺ Both endpoints work through the real stack. Now the UI, signing in with the
+  seed account on localhost:
+
+  Called claude-in-chrome 4 times (ctrl+o to expand)
+
+⏺ Both boxes render. Proposing a plan change:
+
+  Called claude-in-chrome (ctrl+o to expand)
+
+⏺ The plan proposal checks out: 30% → 40% discount and reach 1,277 → 1,757 are
+  shown. I'm revising one row's content before accepting the plan. · summary
+
+  Called claude-in-chrome 3 times (ctrl+o to expand)
+
+⏺ The scope is set, but the text didn't land in the box because the page
+  scrolled. Typing again:
+
+  Called claude-in-chrome (ctrl+o to expand)
+
+⏺ The content proposal shows up under TR · Variant A only, and the box cleared.
+  Accepting it, then accepting the plan:
+
+  Called claude-in-chrome (ctrl+o to expand)
+
+⏺ The accepted content is saved, still passes its checks, and isn't marked as a
+  hand edit. Now accepting the plan:
+
+  Called claude-in-chrome (ctrl+o to expand)
+
+⏺ The plan is saved with the discount at 40% for Istanbul and Ankara, and every
+  piece is now out of date. Next I'll narrow the before/after table and add a
+  component test. · summary
+
+  Listed 1 directory, ran 2 shell commands (ctrl+o to expand)
+
+⏺ All 7 web tests pass. The Playwright flow should cover a revision too.
+  Checking the existing spec:
+
+  Read 1 file (ctrl+o to expand)
+
+⏺ I'll insert a segment-only plan revision (content must stay valid and Approve
+  must stay available) and an accepted content revision before approval:
+
+  Ran 1 shell command (ctrl+o to expand)
+
+⏺ The browser test passes with both revisions in the flow. The last item I
+  planned was a few eval cases for revisions. Checking how the eval set is
+  structured:
+
+  Searched for 1 pattern, ran 1 shell command (ctrl+o to expand)
+
+⏺ The harness only scores plans from briefs. I'll let a case carry follow-up
+  instructions, each scored the same way on the revised plan:
+
+  Ran 1 shell command (ctrl+o to expand)
+
+⏺ The mock only recognized "üçüncü varyant" without "bir" in between. Widening
+  its keywords:
+
+  Ran 1 shell command (ctrl+o to expand)
+
+⏺ The eval passes. Adding one line on revisions to the evaluation section of
+  docs/llm.md:
+
+  Ran 2 shell commands (ctrl+o to expand)
+
+⏺ Committed. Running the full test suite once more, and closing the browser tab:
+
+  Called claude-in-chrome, ran 1 shell command (ctrl+o to expand)
+
+⏺ Plain-language revisions are done and committed in four commits. All 26 Go
+  test packages pass, lint is clean, the web tests pass, and the Playwright test
+  passes with revisions in the flow.
+
+  How it works on the campaign page:
+  - "Change the plan" box: you type something like "Ankara'yı da ekle, indirim
+    %40 olsun". Claude's proposal shows:
+    - the list of what changed;
+    - each changed field as old vs new;
+    - the audience before and after;
+    - reach before and after (here 1,277 → 1,757);
+    - one line saying what accepting will do to the written content.
+
+    Accept saves it through the normal plan save, which checks the version;
+    Discard drops it.
+  - Content box: you choose all content or one language × variant, then type an
+    instruction ("Ücretsiz kargoyu da belirt"). The new text streams in and
+    appears under the current pieces as a proposal with Accept/Discard. Accepted
+    content still counts as Claude's writing, not a hand edit.
+  - Nothing is saved until you accept. Accepting goes through the same checks as
+    any edit, withdraws an approval, and is recorded in the audit log.
+
+  One behaviour change: a plan change now marks content out of date only where
+  it matters:
+  - tone or campaign values (discount, coupon, expiry): every piece;
+  - a variant's angle: that variant only;
+  - a new variant or channel: only the new pieces start empty;
+  - audience or schedule: nothing.
+
+  Before, any plan change marked all content out of date. I recorded this with
+  the rest in decision 38 and updated FEATURES.md, docs/llm.md and the
+  architecture doc.
+
+  How it's tested:
+  - two new versioned prompts, plan_revision/v1 and content_revision/v1, which
+    the mock LLM also understands;
+  - the staleness rules, through the real SDK adapter;
+  - tenant leak cases for both new endpoints;
+  - a component test for the proposal panel;
+  - three revision cases in make eval. Each one also checks what the revision
+    should have kept, like the other cities and variants.
+
+  I tried it in the browser as well: proposing and accepting a content change
+  for one row, then a plan change. All content went out of date afterwards, as
+  the panel said it would.
+
+  The mock only knows the demo instructions (add or exclude a city, discount, a
+  third variant, one channel, formal tone, more urgent, shorter, free shipping).
+  Anything else comes back as "not possible", so other instructions only behave
+  properly against real Claude.
+
+  Next on the list is the outbox for launch and unsubscribe. Should I start it?
+
+✻ Churned for 10m 31s · done 11:35
+
+❯ implement outbox only for launch                                              
+
+⏺ I'll start by reading the current launch path, how the api stores campaigns,
+  and how the sender sets up River:
+
+  Searched for 1 pattern, ran 3 shell commands (ctrl+o to expand)
+
+⏺ Launch writes the campaign as launched and enqueues a River job in the same
+  Postgres transaction; the job then creates the idempotent dispatch in the
+  sender and records its id. Next I'll look at the remaining pieces this
+  touches. · summary
+  Searched for 1 pattern, ran 3 shell commands (ctrl+o to expand)
+
+⏺ Before writing the decision, I'll check how the architecture doc describes
+  launch and whether the smoke script exits on errors:
+
+  Searched for 1 pattern, ran 1 shell command (ctrl+o to expand)
+
+⏺ Writing decision 39 and the doc changes first:
+
+  Ran 1 shell command (ctrl+o to expand)
+
+⏺ Docs are finished; I'm checking the job tenant handling, backoff helper, API
+  config, and the sender's River schema test before writing code. · summary
+
+  Ran 2 shell commands (ctrl+o to expand)
+
+⏺ I have what I need. Reading the campaign store's Save before changing it:
+
+  Ran 1 shell command (ctrl+o to expand)
+
+⏺ Writing the domain changes first: launch no longer needs a dispatch id, and
+  the campaign records the handover result:
+
+  Ran 2 shell commands (ctrl+o to expand)
+
+⏺ Now the store: a migration for handover_error, the column in reads and writes,
+  and SaveLaunched inserting the job in the same transaction:
+
+  Searched for 1 pattern, ran 1 shell command (ctrl+o to expand)
+
+⏺ Now the sender client marks refusals that retrying won't fix:
+
+  Ran 1 shell command (ctrl+o to expand)
+
+⏺ I'll make fail return *StatusError so no type assertion is needed:
+
+  Ran 1 shell command (ctrl+o to expand)
+
+⏺ Wiring the River runner into the api, with its config, worker and migration:
+
+  Ran 4 shell commands (ctrl+o to expand)
+
+⏺ docs/configuration.md is written by hand and only checked by the tool, so I'll
+  add the four rows next to the api's other settings:
+
+  Searched for 1 pattern, ran 1 shell command (ctrl+o to expand)
+
+⏺ Config docs pass. Now the HTTP side: expose handover_error on the campaign,
+  and let the live stream wait while the handover runs:
+
+  Ran 5 shell commands (ctrl+o to expand)
+
+⏺ The code builds. Now tests. Checking whether the pgstore tests run goleak,
+  since a River runner holds a pool:
+
+  Searched for 1 pattern (ctrl+o to expand)
+
+⏺ I'm writing an integration test against real Postgres and River that covers
+  the launch-plus-handover atomicity, a running runner handing over, and each
+  failure path of HandOver. · summary
+
+  Ran 1 shell command (ctrl+o to expand)
+
+⏺ River refuses to insert a job kind with no registered worker, as with the
+  fairness test earlier. TestHandOver never starts the runner, so I'll give it a
+  no-op worker:
+
+  Ran 1 shell command (ctrl+o to expand)
+
+⏺ The handover cases pass. I'll add domain tests for the new campaign methods,
+  then run the whole api suite and lint:
+
+  Ran 4 shell commands (ctrl+o to expand)
+
+⏺ testinfra.StartPostgres takes no context, so the env helper goes back to
+  making its own:
+
+  Ran 1 shell command (ctrl+o to expand)
+
+⏺ Lint is clean. Now the live page: it has to show the handover state and a
+  failed handover.
+
+  Ran 2 shell commands (ctrl+o to expand)
+
+⏺ Type checks pass. While the handover runs, the dispatch endpoint returns 409
+  for a moment, so the smoke script has to treat that as zero sent. I'll update
+  that and the README:
+
+  Ran 1 shell command (ctrl+o to expand)
+
+⏺ The smoke test passes through the outbox. The case that matters is launching
+  while the sender is down, so I'll stop the sender, launch, then start it
+  again:
+
+  Ran 1 shell command (ctrl+o to expand)
+
+⏺ The launch returned 200 while the sender was down, and the job only completed
+  on its fourth attempt after the handover went through. I'm repeating the run
+  to check the live stream's handover events, then running the browser test. 
+  · summary
+  Ran 1 shell command (ctrl+o to expand)
+
+⏺ Twelve handover events and no dispatch yet within 12 seconds. That's expected
+  if the job's backoff has grown, but I'll confirm the stream switches over once
+  the job lands:
+
+  Ran 1 shell command (ctrl+o to expand)
+
+⏺ By then the job had finished on attempt 5 and the stream sent dispatch events.
+  I haven't yet seen one stream switch from handover to dispatch, so one more
+  run with a longer window:
+
+  Ran 1 shell command (ctrl+o to expand)
+
+⏺ One stream switches from handover to dispatch as soon as the sender accepts.
+  Running the browser test and the full suites:
+
+  Ran 1 shell command (ctrl+o to expand)
+
+⏺ Everything passes. Committing the decision first, then the implementation:
+
+  Ran 1 shell command (ctrl+o to expand)
+
+⏺ Launch now goes through an outbox. It's committed in two commits, decision 39
+  first and then the implementation. All Go and web tests, lint, the smoke test
+  and the Playwright test pass.
+
+  How it works:
+  - One transaction: launch saves the campaign as launched and adds a handover
+    job to the api's own Postgres, in the same transaction. If the job can't be
+    added, the campaign stays approved.
+  - The job: it sends the campaign to the sender and stores the dispatch id. The
+    sender creates only one dispatch per campaign, so a repeated attempt is
+    harmless.
+  - Retries: network errors, timeouts, 5xx and 429 are retried with growing
+    waits, up to 25 attempts (OUTBOX_* settings).
+  - Failures for good: if the sender rejects the campaign, or the last attempt
+    fails, the campaign gets a handover_error. Nothing is sent, and the live
+    page says why.
+  - Live page: while the handover runs, it shows "Handing the campaign over to
+    the sender" and switches to the live numbers once the sender accepts. The
+    dispatch endpoints answer 409 handing_over in the meantime.
+  - Setup: the api now runs River with an outbox queue, and migrate creates
+    River's tables in the api database.
+
+  Checked on the running stack: I launched with the sender stopped and got a 200
+  straight away. The job retried until the sender was back, then handed the
+  campaign over, and the live stream switched from handover to dispatch events.
+  Integration tests also cover the transaction rollback, a real runner
+  completing the handover, and each failure case. There's also a leak case for
+  the new store method.
+
+  Things that change for you:
+  - Send time: a campaign without a schedule now starts when the sender accepts
+    it, not at the click. Time zone and quiet hours are also read at that
+    moment. Normally that's within a second.
+  - Pause and Cancel appear only once the sender has accepted the campaign.
+  - A failed handover is final for now: the campaign stays launched with nothing
+    sent, and handing it over again would have to be done by hand. I noted this
+    in decision 39.
+  - The unsubscribe page is unchanged: it still calls the sender directly, and
+    the README lists it as the remaining outbox candidate.
+
+✻ Churned for 11m 33s · done 11:48
+
+⏺ 2 background shell command tasks didn't finish before the previous session
+  ended. Task ids: bm5zdq6kg, bheta2ocx.

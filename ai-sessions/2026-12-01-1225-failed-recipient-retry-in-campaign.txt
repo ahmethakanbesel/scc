@@ -1,0 +1,1236 @@
+ ▐▛███▛█   Claude Code v2.1.333
+▝▜██████▀  Opus 5.5 · Claude Pro
+ ▝▝   ▝▝   ~/Code/case-studies/insider-smart-campaign-composer
+
+
+❯ Why i am unable to retry failed recepients                                    
+  http://localhost:8080/t/acme-moda/campaigns/01a230d7-1899-7e48-a200-b09c9b423 
+  eb8/live                                                                      
+
+  Searched for 4 patterns, ran 2 shell commands (ctrl+o to expand)
+
+⏺ Tracing the retry path from the Live page through the api to the sender's
+  store.
+
+  Ran 1 shell command (ctrl+o to expand)
+
+⏺ Code path looks consistent, so let me check the actual campaign's data in the
+  running stack.
+
+  Ran 6 shell commands · 1 failed (ctrl+o to expand)
+
+⏺ Data shows 16 retryable failed rows and 59 undelivered rows; now checking
+  roles and whether any retry was attempted.
+
+  Ran 2 shell commands (ctrl+o to expand)
+
+⏺ No retry has ever reached the api (no messages.retried in the audit log). Let
+  me reproduce the calls the page makes.
+
+  Searched for 2 patterns, listed 1 directory, ran 2 shell commands (ctrl+o to expand)
+
+⏺ The list loads fine (16 failed rows are selectable). Now probing the retry
+  endpoint with an id that matches no message, so nothing gets re-queued:
+
+  Ran 1 shell command (ctrl+o to expand)
+
+⏺ Reproduced: the sender fails with permission denied for table messages.
+  Checking which column the app role can't update.
+
+  Listed 1 directory, ran 3 shell commands (ctrl+o to expand)
+
+⏺ Why retry fails
+
+  Retry fails with a database permission error. The button and the list are
+  fine; the error happens in the sender, so nothing ever gets re-queued.
+
+  I sent the page's retry call using an id that matches no message, so none of
+  your data changed. The api returned 500 {"code":"internal"}, and the sender
+  logged:
+
+  request failed path=/dispatches/01a230d7-…/retry error="ERROR: permission 
+  denied for table messages (SQLSTATE 42501)"
+
+  The toast you see is just the translated error.internal.
+
+  Cause: Store.Retry in internal/sender/pgstore/stats.go:143 sets created_at = 
+  now(). In internal/sender/pgstore/migrations/00002_sending.sql:67, the scc_app
+  role only has column-level UPDATE on status, skip_reason, wait_reason, 
+  attempts, generation, admitted_at, …, updated_at. created_at isn't in that
+  list, so Postgres rejects the whole statement. No test calls Store.Retry, so
+  this was never caught. The audit log shows no messages.retried entry, meaning
+  it has never worked.
+
+  For this campaign specifically: only 16 of the 75 rows in the list could ever
+  be retried, even after the fix. Those are the failed rows with
+  invalid_recipient. The other 59 are undelivered: the provider accepted them
+  and later reported non-delivery. Their checkboxes are disabled and the store
+  doesn't retry them, which is intended.
+
+  How to fix it
+
+  Don't just remove created_at = now(). The sender treats created_at as "queued
+  since" in several places:
+  - the admission order in messages.go:139
+  - the delivery deadline and the consent re-check in delivery.go:239,245
+
+  Without the reset, a retried message would expire the moment it's picked up.
+  Two options:
+
+  1. Smallest fix: add migration 00003 with GRANT UPDATE (created_at) ON 
+     messages TO scc_app;. One downside is that created_at would no longer mean
+     when the message was created.
+  2. Cleaner fix: add a queued_at column. Set it on insert and on retry, then
+     use it for admission order, the deadline and the consent re-check. That
+     means a migration, an index change and three code edits.
+
+  I'd go with option 2. Either way, it needs an integration test that calls
+  Store.Retry as scc_app and fails without the fix. Want me to implement it?
+
+✻ Brewed for 1m 33s · done 12:26
+
+❯ the ui also shows disabled buttons for retry                                  
+
+⏺ I'll check what the page actually renders.
+
+  Called claude-in-chrome 3 times (ctrl+o to expand)
+
+⏺ Matches the code: 16 enabled, 59 disabled, button disabled at 0. Checking
+  where the selectable rows sit and whether ticking one enables the button.
+
+  Called claude-in-chrome (ctrl+o to expand)
+
+⏺ I opened the page in your browser and checked it. The disabled controls are on
+  purpose, but the page never explains them, so it looks broken:
+
+  - "Seçilenleri tekrar dene (0)" ("Retry selected (0)") stays disabled until
+    you tick at least one row. There's no "select all" and no hint telling you
+    to do that. When I ticked a row, the button switched on and showed "(1)". I
+    unticked it afterwards and didn't click retry.
+  - 59 of the 75 checkboxes are disabled. Those are the "İletilemedi"
+    (undelivered) rows, disabled by LivePage.vue:283. The provider took those
+    messages and later reported they didn't arrive, so the code deliberately
+    won't resend them. The page doesn't say that anywhere.
+  - The 16 rows you can tick are the "Başarısız" (failed, invalid_recipient)
+    ones. They're spread through the list at rows 1, 3, 5, 6, 14 … 74, so you
+    mostly see disabled checkboxes.
+
+  So the page isn't really broken. It just shows mostly disabled controls with
+  no explanation. And if you do tick a row and press retry, you hit the backend
+  bug from before: the sender returns permission denied, and the page shows a
+  generic error toast.
+
+  Proposed UI fix
+
+  1. Replace "Retry selected" with "Retry all failed (16)", which retries every
+     retryable row without needing to tick anything. Keep the per-row checkboxes
+     for retrying just some of them.
+  2. List the retryable rows first, or split the table into "Can retry" and "Not
+     delivered".
+  3. On the disabled undelivered rows, add a short note explaining why they
+     can't be retried. This needs a new i18n key in both en.json and tr.json.
+
+  Both the backend fix (I'd still add a queued_at column, with a test that runs
+  as scc_app) and the UI changes are needed before retry works. Should I do
+  both?
+
+✻ Sautéed for 32s · done 12:27
+
+❯ Do #1 #2 #3                                                                   
+
+  Ran 2 shell commands (ctrl+o to expand)
+
+⏺ Pages have no tests, so I'll pull the failed-recipients table into its own
+  component with a test, following the existing component tests.
+
+  Searched for 2 patterns, ran 2 shell commands (ctrl+o to expand)
+
+⏺ Writing the component, its test, the i18n keys, and wiring it into
+  LivePage.vue.
+
+⏺ Write(web/src/components/FailedRecipients.vue)
+  ⎿  Wrote 113 lines to web/src/components/FailedRecipients.vue
+      1 <script setup lang="ts">
+      2 import { computed, ref, watch } from 'vue'
+      3 import { useI18n } from 'vue-i18n'
+      4 import type { Message } from '../api/client'
+      5 import StatusBadge from './StatusBadge.vue'
+      6 
+      7 // The sender queues failed (rejected) and dead (unknown outcome)
+         messages again. Undelivered ones were
+      8 // accepted by the provider and reported lost later; they are lis
+        ted but can't be retried.
+     … +105 lines (ctrl+o to expand)
+
+⏺ Write(web/src/components/__tests__/FailedRecipients.test.ts)
+  ⎿  Wrote 76 lines to
+     web/src/components/__tests__/FailedRecipients.test.ts
+       1 import { mount } from '@vue/test-utils'
+       2 import { describe, expect, it } from 'vitest'
+       3 import { createI18n } from 'vue-i18n'
+       4 import type { Message } from '../../api/client'
+       5 import en from '../../i18n/locales/en.json'
+       6 import tr from '../../i18n/locales/tr.json'
+       7 import FailedRecipients from '../FailedRecipients.vue'
+       8 
+       9 const stubs = {
+      10   UButton: { props: ['label', 'disabled'], emits: ['click'], tem
+     … +67 lines (~4 KB) (ctrl+o to expand)
+
+⏺ Bash(python3 - <<'EOF'
+      import json, collections…)
+  ⎿   web/src/i18n/locales/en.json | 25 +++++++++++++++++--------
+      web/src/i18n/locales/tr.json | 25 +++++++++++++++++--------
+      2 files changed, 34 insertions(+), 16 deletions(-)
+  ⎿  Updated web/src/i18n/locales/en.json +4
+      287      "failed_recipients": "Failed recipients",
+      288      "export": "Export CSV",
+      289      "retry_selected": "Retry selected ({n})",
+      290 +    "retry_all": "Retry all failed ({n})",                    
+      291 +    "can_retry": "Can be retried",                            
+      292 +    "not_delivered": "Not delivered",                         
+      293 +    "not_delivered_note": "The provider accepted these and lat
+          +er reported they didn't arrive, so they can't be sent again.",
+      294      "no_failures": "No failed recipients.",
+      295      "select": "Select",
+      296      "customer": "Customer",
+  ⎿  Updated web/src/i18n/locales/tr.json +4
+      287      "failed_recipients": "Başarısız alıcılar",
+      288      "export": "CSV indir",
+      289      "retry_selected": "Seçilenleri tekrar dene ({n})",
+      290 +    "retry_all": "Başarısızları tekrar dene ({n})",           
+      291 +    "can_retry": "Tekrar denenebilir",                        
+      292 +    "not_delivered": "İletilemedi",                           
+      293 +    "not_delivered_note": "Sağlayıcı bunları kabul etti, sonra
+          + iletilemediklerini bildirdi; bu yüzden tekrar gönderilemezler
+          +.",                                                           
+      294      "no_failures": "Başarısız alıcı yok.",
+      295      "select": "Seç",
+      296      "customer": "Müşteri",
+
+❯ also apply the fix #2                                                         
+
+⏺ Got it — I'll do the backend queued_at fix too, after finishing the UI. First,
+  checking the locale rewrite didn't reformat anything.
+  Ran 1 shell command (ctrl+o to expand)
+
+⏺ Only my four keys were added; the rest are your existing uncommitted edits.
+  Now wiring the component into LivePage.vue.
+
+⏺ Bash(python3 - <<'EOF'
+      p='web/src/pages/LivePage.vue'…)
+  ⎿  Updated web/src/pages/LivePage.vue +35 -41
+       4  import { useI18n } from 'vue-i18n'
+       5  import { useRoute } from 'vue-router'
+       6  import { api, ApiError, idempotencyKey, type Breaker, type Camp
+          aign, type Message } from '../api/client'
+       7 +import FailedRecipients from '../components/FailedRecipients.vu
+         +e'                                                             
+       8  import Metric from '../components/Metric.vue'
+       9  import StatusBadge from '../components/StatusBadge.vue'
+      10  import ThroughputChart from '../components/ThroughputChart.vue'
+     ...
+      26  const campaign = ref<Campaign | null>(null)
+      27  const dispatch = ref<Dispatch | null>(null)
+      28  const failed = ref<Message[]>([])
+      28 -const selected = ref<Set<string>>(new Set())                   
+      29  const breakers = ref<Breaker[]>([])
+      30  const busy = ref('')
+      31  // Launch hands the campaign to the sender through a job; until
+           it is accepted there is no dispatch
+     ...
+       63    return Object.values(rows)
+       64  })
+       65  const rate = (a: number, b: number) => (b > 0 ? n(a / b, 'perc
+           ent') : '—')
+       66 +// The retry endpoint takes at most this many ids (contracts/a
+          +pi.yaml).                                                     
+       67 +const retryMax = 10000                                        
+       68 +const retryable = computed(() =>                              
+       69 +  (dispatch.value?.counts ?? []).filter((c) => c.status === 'f
+          +ailed' || c.status === 'dead').reduce((a, c) => a + c.count, 0
+          +),                                                            
+       70 +)                                                             
+       71  const finished = computed(() => ['completed', 'cancelled', 'fa
+           iled'].includes(dispatch.value?.status ?? ''))
+       72 
+       73  function fail(e: unknown) {
+       74    toast.add({ title: t(`error.${e instanceof ApiError ? e.code
+            : 'internal'}`), color: 'error', icon: 'i-lucide-circle-x' })
+       75  }
+       76 
+       77 +const listMessages = async (query: string) =>                 
+       78 +  (await api.get<{ messages: Message[] }>(`/t/${tenant}/campai
+          +gns/${id}/messages?${query}`)).messages                       
+       79 +                                                              
+       80 +// Retryable and undelivered messages are loaded apart, so und
+          +elivered ones never crowd out the ones                        
+       81 +// that can be retried.                                       
+       82  async function loadFailed() {
+       83    try {
+       74 -    failed.value = (await api.get<{ messages: Message[] }>(`/t
+          -/${tenant}/campaigns/${id}/messages?status=failed,dead,undeliv
+          -ered&limit=200`)).messages                                    
+       84 +    const [retry, lost] = await Promise.all([listMessages('sta
+          +tus=failed,dead&limit=200'), listMessages('status=undelivered&
+          +limit=200')])                                                 
+       85 +    failed.value = [...retry, ...lost]                        
+       86    } catch {
+       87      failed.value = []
+     … +87 lines (ctrl+o to expand)
+
+  Ran 1 shell command (ctrl+o to expand)
+
+⏺ UI part passes tests, type check and i18n check. Now the backend fix: a
+  queued_at column. Looking at how messages are inserted and how the store tests
+  connect.
+
+  Listed 1 directory, ran 4 shell commands (ctrl+o to expand)
+
+⏺ Write(internal/sender/pgstore/migrations/00003_queued_at.sql)
+  ⎿  Wrote 16 lines to
+     internal/sender/pgstore/migrations/00003_queued_at.sql
+       1 -- A message's place in the admission queue and its send deadlin
+         e count from when it was last queued,
+       2 -- which a manual retry resets. created_at stays the creation ti
+         me and can't be changed by the app.
+       3 
+       4 -- +goose Up
+       5 ALTER TABLE messages ADD COLUMN queued_at timestamptz NOT NULL D
+         EFAULT now();
+       6 UPDATE messages SET queued_at = created_at;
+       7 GRANT UPDATE (queued_at) ON messages TO scc_app;
+     … +9 lines (ctrl+o to expand)
+
+⏺ Bash(python3 - <<'EOF'
+      import re…)
+  ⎿  internal/sender/httpapi/httpapi.go:382:         CreatedAt:
+     st.CreatedAt, Update
+     dAt: st.UpdatedAt, CompletedAt: st.CompletedAt,
+  ⎿  Updated internal/sender/delivery/delivery.go +3 -3
+      118          Status     string
+      119          Attempts   int
+      120          Generation int
+      121 -        CreatedAt  time.Time                                  
+      121 +        QueuedAt   time.Time // when it was created or last re
+          +tried by hand                                                 
+      122  }
+      123 
+      124  // Change is an update to a message.
+     ...
+      236          if suppressed {
+      237                  return Outcome{}, d.finish(ctx, t, m, Change{S
+           tatus: Skipped, SkipReason: "suppressed"}, now)
+      238          }
+      239 -        if now.Sub(m.CreatedAt) > d.opts.Deadline {           
+      239 +        if now.Sub(m.QueuedAt) > d.opts.Deadline {            
+      240                  return Outcome{}, d.finish(ctx, t, m, Change{S
+           tatus: Dead, LastError: "deadline"}, now)
+      241          }
+      242          if wait := QuietWait(disp.QuietStart, disp.QuietEnd, m
+           .Timezone, now); wait > 0 {
+      243                  return d.wait(ctx, t, m, "quiet_hours", wait,
+           now)
+      244          }
+      245 -        if now.Sub(m.CreatedAt) > d.opts.ConsentRecheckAfter {
+      245 +        if now.Sub(m.QueuedAt) > d.opts.ConsentRecheckAfter { 
+      246                  ok, err := d.consent.HasConsent(ctx, t, m.Cust
+           omerID, m.Channel)
+      247                  if err != nil {
+      248                          // Never send on stale consent: wait u
+           ntil segmentation answers.
+  ⎿  Updated internal/sender/delivery/delivery_test.go +1 -1
+      83          for _, tt := range tests {
+      84                  t.Run(tt.name, func(t *testing.T) {
+      85                          store := &memStore{
+      86 -                                msg:  delivery.Message{ID: uuid
+         -.New(), Channel: "sms", Contact: "+905550000000", Timezone: "UT
+         -C", Status: delivery.Queued, Generation: 1, CreatedAt: now.Add(
+         --tt.age)},                                                     
+      86 +                                msg:  delivery.Message{ID: uuid
+         +.New(), Channel: "sms", Contact: "+905550000000", Timezone: "UT
+         +C", Status: delivery.Queued, Generation: 1, QueuedAt: now.Add(-
+         +tt.age)},                                                      
+      87                                  disp: dispatch.FromState(dispat
+          ch.State{Status: dispatch.Sending}),
+      88                          }
+      89                          provider := &okProvider{}
+  ⎿  Updated internal/sender/pgstore/messages.go +3 -3
+      33                  var rendered []byte
+      34                  var customer int64
+      35                  err := tx.QueryRow(ctx, `SELECT id, dispatch_id
+          , customer_id, channel, language, variant, contact, timezone, r
+          endered, status,
+      36 -                        attempts, generation, created_at FROM m
+         -essages WHERE id = $1`, id).                                   
+      36 +                        attempts, generation, queued_at FROM me
+         +ssages WHERE id = $1`, id).                                    
+      37                          Scan(&m.ID, &m.DispatchID, &customer, &
+          m.Channel, &m.Language, &m.Variant, &m.Contact, &m.Timezone, &r
+          endered, &m.Status,
+      38 -                                &m.Attempts, &m.Generation, &m.
+         -CreatedAt)                                                     
+      38 +                                &m.Attempts, &m.Generation, &m.
+         +QueuedAt)                                                      
+      39                  if errors.Is(err, pgx.ErrNoRows) {
+      40                          return ErrMessageNotFound
+      41                  }
+     ...
+      136                  rows, err := tx.Query(ctx, `WITH picked AS MAT
+           ERIALIZED (
+      137                                  SELECT m.id FROM messages m JO
+           IN dispatches d ON d.id = m.dispatch_id
+      138                                  WHERE m.channel = $1 AND m.sta
+           tus = 'queued' AND m.admitted_at IS NULL AND d.status = 'sendi
+           ng'
+      139 -                                ORDER BY m.created_at, m.id LI
+          -MIT $2 FOR UPDATE OF m SKIP LOCKED)                           
+      139 +                                ORDER BY m.queued_at, m.id LIM
+          +IT $2 FOR UPDATE OF m SKIP LOCKED)                            
+      140                          UPDATE messages SET admitted_at = $3 F
+           ROM picked WHERE messages.id = picked.id
+      141                          RETURNING messages.id`, channel, n, no
+           w)
+      142                  if err != nil {
+  ⎿  Updated internal/sender/pgstore/stats.go +2 -1
+      137 
+      138  // Retry queues failed and dead messages again. Clearly reject
+           ed messages (failed) get a new
+      139  // generation, so the provider sees a new idempotency key; dea
+           d ones (unknown outcome) keep theirs.
+      140 +// Their queue position and send deadline start over.         
+      141  func (s *Store) Retry(ctx context.Context, t tenant.ID, dispat
+           chID uuid.UUID, ids []uuid.UUID) (int, error) {
+      142          var n int
+      143          err := s.db.InTenant(ctx, t, func(tx pg.Tx) error {
+      144                  tag, err := tx.Exec(ctx, `UPDATE messages SET 
+           status = 'queued', admitted_at = NULL, wait_reason = '', attem
+           pts = 0,
+      144 -                        generation = generation + CASE WHEN st
+          -atus = 'failed' THEN 1 ELSE 0 END, created_at = now(), updated
+          -_at = now()                                                   
+      145 +                        generation = generation + CASE WHEN st
+          +atus = 'failed' THEN 1 ELSE 0 END, queued_at = now(), updated_
+          +at = now()                                                    
+      146                          WHERE dispatch_id = $1 AND id = ANY ($
+           2) AND status IN ('failed', 'dead')`, dispatchID, ids)
+      147                  if err != nil {
+      148                          return err
+
+⏺ UI is done. Now writing the integration test for Store.Retry, run as scc_app
+  like the real service.
+
+⏺ Write(internal/sender/pgstore/retry_test.go)
+  ⎿  Wrote 140 lines to internal/sender/pgstore/retry_test.go
+      1 package pgstore_test
+      2 
+      3 import (
+      4   "context"
+      5   "encoding/json"
+      6   "testing"
+      7   "time"
+      8 
+      9   "github.com/google/uuid"
+     … +131 lines (ctrl+o to expand)
+
+  Ran 2 shell commands (ctrl+o to expand)
+  ⎿  Found 4 new diagnostic issues in 1 file (ctrl+o to expand)
+
+⏺ Bash(sed -i '' -e 's/return d\.State()\.Status/return string(d.Status)/' -e
+      's/d\.ID()/d.ID/g' internal/sender/pgstore/retry_test.go && go vet
+      ./internal/sender/...…)
+  ⎿  2026/12/01 12:31:37 ✅ Container started: 0b09d3b5751d
+     2026/12/01 12:31:37 ⏳ Waiting for container id 0b09d3b5751d image: po
+     stgres:18-alpine. Waiting for: all of: [log message "database system i
+     … +13 lines (ctrl+o to expand)
+  ⎿  Updated contracts/segmentation.yaml +4 -1
+      484 
+      485      CatalogField:
+      486        type: object
+      487 -      required: [name, type, operators, description]          
+      487 +      required: [name, type, operators, description, windowed]
+      488        properties:
+      489          name: { type: string }
+      490          type: { type: string, enum: [enum, number, timestamp,
+           bool] }
+     ...
+      495            type: array
+      496            items: { type: string }
+      497          description: { type: string }
+      498 +        windowed:                                             
+      499 +          type: boolean                                       
+      500 +          description: A total that a condition can limit to a
+          + recent window with `within`.                                 
+      501 
+      502      CatalogVariable:
+      503        type: object
+  ⎿  Updated internal/api/composer/composer.go +3
+      219                  if len(f.Values) > 0 {
+      220                          fmt.Fprintf(&b, " Values: %s.", string
+           s.Join(f.Values, ", "))
+      221                  }
+      222 +                if f.Windowed {                               
+      223 +                        b.WriteString(` Add "within": {"amount
+          +", "unit"} to count only purchases in that recent window.`)   
+      224 +                }                                             
+      225                  b.WriteString("\n")
+      226          }
+      227          return strings.TrimRight(b.String(), "\n")
+  ⎿  Updated internal/api/composer/plan.go +1
+      71          Operators   []string
+      72          Values      []string
+      73          Description string
+      74 +        Windowed    bool // a total a condition can limit to a 
+         +recent window with "within"                                    
+      75  }
+      76 
+      77  // Variable is a content placeholder.
+  ⎿  Updated internal/api/segclient/segclient.go +1 -1
+      66          }
+      67          out := composer.Catalog{RuleSchema: resp.JSON200.RuleSc
+          hema}
+      68          for _, f := range resp.JSON200.Fields {
+      69 -                cf := composer.Field{Name: f.Name, Type: string
+         -(f.Type), Operators: f.Operators, Description: f.Description}  
+      69 +                cf := composer.Field{Name: f.Name, Type: string
+         +(f.Type), Operators: f.Operators, Description: f.Description, W
+         +indowed: f.Windowed}                                           
+      70                  if f.Values != nil {
+      71                          cf.Values = *f.Values
+      72                  }
+  ⎿  Updated internal/gen/segmentationapi/segmentation.gen.go +54 -50
+      167          Operators   []string         `json:"operators"`
+      168          Type        CatalogFieldType `json:"type"`
+      169          Values      *[]string        `json:"values,omitempty"`
+      170 +                                                              
+      171 +        // Windowed A total that a condition can limit to a re
+          +cent window with `within`.                                    
+      172 +        Windowed bool `json:"windowed"`                       
+      173  }
+      174 
+      175  // CatalogFieldType defines model for CatalogField.Type.
+     ...
+      3926  // const string: with thousands of chunks the chained `+` fol
+            d is several
+      3927  // times slower for the Go compiler than parsing a slice lite
+            ral.
+      3928  var swaggerSpec = []string{
+      3926 -        "3Fvbctu4GX4VDNqZjWcYSXG8O6lylfVmW7fJJhNv9ybxaGHyl4g1
+           -CTAAaEfxaKZP0wfrk3RwIkEKlCgf",                               
+      3927 -        "ttO9ikWC+E8f/iNyi1NeVpwBUxLPb3FFBClBgTC/XikFZaX0n5Th
+           -Oc6BZCBwghkpAc/x+enpU78mwTLN",                               
+      3928 -        "oSR6cUkZLesSz58lWK0rvZQyBSsQeLNJ8FkGZcUVsHT9D1gP7h4s
+           -e6rXdSiQL2+ArVSO58+OXzRUpBKU",                               
+      3929 -        "rQyRc0YqmXN19kNDoCIqb7eXbsGCZjjBAj7XVECG50rUEJJaclES
+           -hee4rs3KPqmN/lhWnEkwSnstBBf6",                               
+      3930 -        "j5QzBcxoj1RVQVOiKGfT3yRn+llL4c8ClniO/zRtbTG1b+XU7mao
+           -ZCBTQSu9CZ5j/8KzamifEkUKvtJ/",                               
+      3931 -        "VoJXIBS1TC0pFJn5iyoo5T6qbp8f9Vd408hMhCBr/bugJVV7d/lQ
+           -F/DGrtRKqgtYtEKTLKNaFFK8Dzi1",                               
+      3932 -        "yu9K+vfzdz+hc/Mh4ktEkN4pQStgIIiCDC0FL5HKAaWW7QTVEjJE
+           -mXn45s1bVAluMeoE4Ze/Qao0V9dE",                               
+      3933 -        "UHJZwMG6+cV9uK2eTYimj171IalGgV2tXET461hiy6wdRd32oemh
+           -HnmhNyGKi67YW8v6dre/bzEwfbo/",                               
+      3934 -        "2n8TzOry0pxcRUuQipQVTvAl50UgUrvpNSlqOIhwT6NGKrcmFKUL
+           -nB3abGx3sELhCykrh5Y4goeFadko",                               
+      3935 -        "yZdFASGFxj3usJnktUg76k9rqXhpNJ+SsiJ0xXCC5VoqKCOqj6vR
+           -bdtyFUg5QqM5YQyKkCtZ6g+hJDRu",                               
+      3936 -        "/1POJDClv1zBsCKXpJCQ9OyTmo+0y97vmRO3OlsQ1VmeEQVPNVSH
+           -vnEC7fQCbtkmaaywxRVl6rsTnOwM",                               
+      3937 -        "hwleCcIUZIHJ9ckBwro2DyLedyf7TNuqqcteK15Lt6OmqIndBu8F
+           -X9LiYItRte5H7Nkspvj7qdHirUvo",                               
+      3938 -        "+NuTCKElFVIt/DHby1dB2Komq/7iF9GlB23M16RQ64WiIHofPD+O
+           -rK9yzmDMQklXrK4OQr1+/pWzOyCt",                               
+      3939 -        "g65AtYm1fKC/gErIYwxyTQ7VwxLPYMtL43OlfTkC/Q0yS2LK04mt
+           -3Jd49Bjpy6r3jrJ77fO8A87FPeGu",                               
+      3940 -        "SY71gzxNayEOdISVoCl0l/NaB82AtRbWLgUw3/GsTlX/KEaPQFcl
+           -QwG1e5Ji+2xZ5HNNmGo9j1Ok+TjC",                               
+      3941 -        "fKDXfoaTEqEWJNNqrWqR5kSC/pOsYHFN4WZ/lG0M1ffEPn0JbBPD
+           -1hlbgVQfQNaFiuQrgldVJ3gEsgjz",                               
+      3942 -        "0fjM9kxB6QhFcj8BSqzjhKTiIs5ETxmeo+aTpJHAE4jqoGVsSwM0
+           -2/YIXudIO4QgFG7hRgBx1Vh3g1Oe",                               
+      3943 -        "AVpygTR3iLAMWeaiW3i+PGT4lRMrItMASFwJanaKKeAtmNMVcYgm
+           -lYoJYF4YGUxlZMM+IgoJIBnqHvog",                               
+      3944 -        "4dBFK0kjO77X0QfZY671auItIlkmQMqGjhYKpC7K2kTj8Ei/jbAw
+           -CO8MXpFqIyjwRqfsXdnfgpRkBcjv",                               
+      3945 -        "hWwJg54IcvPSyC2BZSCQFUXqRyWqQCDP9xHeG1y6aZozw1D4bKUa
+           -hst7p6+ex+gqKjB9ab4a7y4slZir",                               
+      3946 -        "YPBFLchSWcjut29PFZ6RzkaJ5Twm7nsBxhdvyUrkgi/HR7zL9SLE
+           -2RBYms2G4brFYkrSfCjHNydpIYCk",                               
+      3947 -        "+cjtZVuEjrLUuVkfs5QsZUu5B3qi0pyyFfLIlOiGqhydvz1Hzu8Y
+           -z0hQFbgGnIwRQHFFilHC9qBhPwz5",                               
+      3948 -        "7uqva8RWU4nDQmOJHTj6YH3Ygflcg7WuFn+AJdEhDymOGL/ByUgs
+           -6r7QmP7adojVD+PS8csCyuGseouH",                               
+      3949 -        "0rq9baFes1VBZY4UfLEhpuAracCgm20ClKAgXyIG1yCQzPkN0+LX
+           -0h7qh8nNE9vOnd/GuoUV1wASiDLF",                               
+      3950 -        "bVyqi4iae6pz/WFXQnjpY7r8UBewj98uW6+QhFWpz4xmBSkBgJ5k
+           -PJVT9/ypfi4nZXY0Qac5pFeQocu1",                               
+      3951 -        "Cy7imqaQIMaVfWAAMMEDnL1purNVP49ekJLXNmHYPpX6fcqZFUkO
+           -r8mgUvnwa8oWbYtvn6tvttsi398s",                               
+      3952 -        "CfkfMsrdzu7DHzbncbfPmqtJHiIn6vYxdvYtHqyGj8rqBin3jr/g
+           -q/6IJ2pSk3tE5X5SZ/Y0aZpPj5+Y",                               
+      3953 -        "CNeNbi4VO4qdtnCGNKYQl4qoWobFgqgZ0y9NLZJpXS8JLToBqv28
+           -rrT+Dinje5buzrwcN21s9GreZeV7",                               
+     … +76 lines (ctrl+o to expand)
+  ⎿  … +2 files changed
+     internal/segmentation/httpapi/httpapi.go
+     internal/sender/pgstore/retry_test.go
+
+⏺ The backfill UPDATE hits the forced row-level security. Checking how other
+  migrations handle this.
+
+  Ran 1 shell command (ctrl+o to expand)
+
+⏺ Goose runs each migration in one transaction, so lifting FORCE just for the
+  owner's backfill and restoring it right after is atomic.
+
+⏺ Update(internal/sender/pgstore/migrations/00003_queued_at.sql)
+  ⎿  Added 4 lines
+       3 
+       4  -- +goose Up
+       5  ALTER TABLE messages ADD COLUMN queued_at timestamptz NOT NULL
+          DEFAULT now();
+       6 +-- The backfill spans every tenant, so row-level security is li
+         +fted for the owner only inside this                            
+       7 +-- migration's transaction.                                    
+       8 +ALTER TABLE messages NO FORCE ROW LEVEL SECURITY;              
+       9  UPDATE messages SET queued_at = created_at;
+      10 +ALTER TABLE messages FORCE ROW LEVEL SECURITY;                 
+      11  GRANT UPDATE (queued_at) ON messages TO scc_app;
+      12 
+      13  DROP INDEX messages_waiting;
+
+⏺ Bash(go test ./internal/sender/... 2>&1 | grep -v
+      "🐳\|✅\|⏳\|🔔\|🚫\|Container\|Skipping\|Test container" | tail -25)
+  ⎿  ?
+     github.com/ahmethakanbesel/smart-campaign-composer/internal/sender
+     /fanout [no test files]
+     ?
+     github.com/ahmethakanbesel/smart-campaign-composer/internal/sender
+     … +22 lines (ctrl+o to expand)
+  ⎿  Updated web/src/components/RuleView.vue +3
+      30          <span class="font-semibold text-highlighted">{{ field(c
+          .field) }}</span>
+      31          <span class="text-muted">{{ t(`operator.${c.operator}`)
+           }}</span>
+      32          <span class="rounded bg-elevated px-1.5 font-mono text-
+          [12px]">{{ value(c) }}</span>
+      33 +        <span v-if="c.within" class="text-muted">              
+      34 +          {{ t('rule.within', { window: t(`unit.${c.within.unit
+         +}`, { n: c.within.amount }, c.within.amount) }) }}             
+      35 +        </span>                                                
+      36        </div>
+      37      </template>
+      38    </div>
+  ⎿  Created web/src/components/__tests__/RuleView.test.ts +38
+       1 +import { mount } from '@vue/test-utils'                        
+       2 +import { describe, expect, it } from 'vitest'                  
+       3 +import { i18n, setLocale } from '../../i18n'                   
+       4 +import RuleView from '../RuleView.vue'                         
+       5 +                                                               
+       6 +describe('RuleView', () => {                                   
+       7 +  const tests: { name: string; locale: 'en' | 'tr'; condition: 
+         +Record<string, unknown>; want: string; absent: string }[] = [  
+       8 +    {                                                          
+       9 +      name: 'a total limited to a window names the window',    
+      10 +      locale: 'en',                                            
+      11 +      condition: { field: 'total_spent', operator: 'gte', value
+         +: 250, within: { amount: 1, unit: 'month' } },                 
+      12 +      want: 'in the last 1 month',                             
+      13 +      absent: '{window}',                                      
+      14 +    },                                                         
+      15 +    {                                                          
+      16 +      name: 'the window is translated',                        
+      17 +      locale: 'tr',                                            
+      18 +      condition: { field: 'total_orders', operator: 'gte', valu
+         +e: 2, within: { amount: 30, unit: 'day' } },                   
+      19 +      want: 'son 30 gün içinde',                               
+      20 +      absent: 'rule.within',                                   
+      21 +    },                                                         
+      22 +    {                                                          
+      23 +      name: 'a total without a window says nothing about one', 
+      24 +      locale: 'en',                                            
+      25 +      condition: { field: 'total_spent', operator: 'gte', value
+         +: 250 },                                                       
+      26 +      want: 'Total spent',                                     
+      27 +      absent: 'in the last',                                   
+      28 +    },                                                         
+      29 +  ]                                                            
+      30 +  for (const tt of tests) {                                    
+      31 +    it(tt.name, () => {                                        
+      32 +      setLocale(tt.locale)                                     
+      33 +      const w = mount(RuleView, { props: { rule: { op: 'and', c
+         +onditions: [tt.condition] } }, global: { plugins: [i18n] } })  
+      34 +      expect(w.text()).toContain(tt.want)                      
+      35 +      expect(w.text()).not.toContain(tt.absent)                
+      36 +    })                                                         
+      37 +  }                                                            
+      38 +})                                                             
+  ⎿  Updated web/src/i18n/locales/en.json +5 -1
+      142      "amount_out_of_range": "The amount must be between 1 and {
+           max}.",
+      143      "unknown_unit": "Use days, weeks or months.",
+      144      "range_order": "The minimum is above the maximum.",
+      145 -    "empty_values": "Add at least one value."                 
+      145 +    "empty_values": "Add at least one value.",                
+      146 +    "within_not_allowed": "{field} can't be limited to a time 
+          +window."                                                      
+      147    },
+      148    "field": {
+      149      "city": "City",
+     ...
+      403      "effect_some": "Accepting marks the content of variants wi
+           th a new angle out of date.",
+      404      "effect_new": "Accepting keeps the written content; new va
+           riants or channels still need writing.",
+      405      "effect_none": "Accepting keeps the written content as it 
+           is."
+      406 +  },                                                          
+      407 +  "rule": {                                                   
+      408 +    "within": "in the last {window}"                          
+      409    }
+      410  }
+  ⎿  Updated web/src/i18n/locales/tr.json +5 -1
+      142      "amount_out_of_range": "Miktar 1 ile {max} arasında olmalı
+           .",
+      143      "unknown_unit": "Gün, hafta ya da ay kullan.",
+      144      "range_order": "En düşük değer en yüksekten büyük.",
+      145 -    "empty_values": "En az bir değer ekle."                   
+      145 +    "empty_values": "En az bir değer ekle.",                  
+      146 +    "within_not_allowed": "{field} bir zaman aralığıyla sınırl
+          +anamaz."                                                      
+      147    },
+      148    "field": {
+      149      "city": "Şehir",
+     ...
+      403      "effect_some": "Kabul edersen açısı değişen varyantların i
+           çeriği eskir.",
+      404      "effect_new": "Kabul edersen yazılmış içerik korunur; yeni
+            varyant veya kanallar için yazılması gerekir.",
+      405      "effect_none": "Kabul edersen yazılmış içerik olduğu gibi 
+           kalır."
+      406 +  },                                                          
+      407 +  "rule": {                                                   
+      408 +    "within": "son {window} içinde"                           
+      409    }
+      410  }
+
+⏺ Migration passes now. My test setup doesn't reach completed; checking how
+  WritePage marks fan-out as done.
+
+  Searched for 1 pattern, ran 1 shell command (ctrl+o to expand)
+
+⏺ Update(internal/sender/pgstore/retry_test.go)
+  ⎿  Added 1 line
+      79      if err := d.Frozen(map[string]int64{"sms": 1}, earlier); er
+          r != nil {
+      80        t.Fatal(err)
+      81      }
+      82 +    d.PageRead("sms", 1, true, earlier)                        
+      83      messageID = uuid.New()
+      84      if err := store.WritePage(ctx, tn, d, []fanout.NewMessage{{
+          ID: messageID, CustomerID: 1, Channel: "sms", Language: "tr", V
+          ariant: "A",
+      85        Contact: "+905550000000", Timezone: "Europe/Istanbul", St
+          atus: delivery.Queued}}, nil); err != nil {
+
+  Ran 1 shell command (ctrl+o to expand)
+
+⏺ Passing. Confirming the test fails with the old created_at = now() statement:
+
+⏺ Bash(sed -i '' 's/END, queued_at = now(), updated_at/END, created_at = now(),
+      updated_at/' internal/sender/pgstore/stats.go && go test
+      ./internal/sender/pgstore/ -ru…)
+  ⎿          retry_test.go:122: Retry: ERROR: permission denied for table m
+     essages (SQLSTATE 42501)
+             retry_test.go:122: Retry: ERROR: permission denied for table m
+     … +9 lines (ctrl+o to expand)
+  ⎿  Updated internal/mockllm/plan.go +26 -3
+      25 
+      26  var (
+      27          reDays    = regexp.MustCompile(`(\d+)\s*(gun|day)`)
+      28 -        rePercent = regexp.MustCompile(`%\s*(\d{1,2})|(\d{1,2})
+         -\s*%`)                                                         
+      28 +        reMonths  = regexp.MustCompile(`(\d+)\s*(?:ay|months?)\
+         +b`)                                                            
+      29 +        reSpend   = regexp.MustCompile(`(\d+)\s*(?:tl|lira|try)
+         +\b`)                                                           
+      30 +        rePercent = regexp.MustCompile(`%\s*(\d{1,2})|(\d{1,2})
+         +\s*%|yuzde\s*(\d{1,2})`)                                       
+      31          reHour    = regexp.MustCompile(`(?:saat|at)\s*(\d{1,2})
+          `)
+      32          reWeights = regexp.MustCompile(`(\d{2})\s*/\s*(\d{2})`)
+      33          reCoupon  = regexp.MustCompile(`\b[A-Z]{3,10}[0-9]{1,4}
+          \b`)
+     ...
+      79          case notBought:
+      80                  conds = append(conds, map[string]any{"field": "
+          last_purchase_at", "operator": "not_within_last", "value": map[
+          string]any{"amount": days, "unit": "day"}})
+      81          }
+      82 +        if m := reSpend.FindStringSubmatch(b); m != nil && cont
+         +ains(b, "alisveris", "harca", "spent", "spend") {              
+      83 +                n, _ := strconv.Atoi(m[1])                     
+      84 +                c := map[string]any{"field": "total_spent", "op
+         +erator": "gte", "value": n}                                    
+      85 +                if w := window(b); w != nil {                  
+      86 +                        c["within"] = w                        
+      87 +                }                                              
+      88 +                conds = append(conds, c)                       
+      89 +        }                                                      
+      90          if contains(b, "gold", "altin") {
+      91                  conds = append(conds, map[string]any{"field": "
+          loyalty_tier", "operator": "eq", "value": "gold"})
+      92          }
+     ...
+      120          }
+      121 
+      122          vars := map[string]any{}
+      113 -        if m := rePercent.FindStringSubmatch(brief); m != nil 
+          -{                                                             
+      114 -                n, _ := strconv.Atoi(m[1] + m[2])             
+      123 +        if m := rePercent.FindStringSubmatch(b); m != nil {   
+      124 +                n, _ := strconv.Atoi(m[1] + m[2] + m[3])      
+      125                  vars["discount"] = n
+      126          }
+      127          if code := reCoupon.FindString(brief); code != "" {
+     ...
+      168          return string(out)
+      169  }
+      170 
+      171 +// window returns the period the brief names ("son 1 ay", "las
+          +t 90 days"), or nil.                                          
+      172 +func window(b string) map[string]any {                        
+      173 +        if m := reMonths.FindStringSubmatch(b); m != nil {    
+     … +13 lines (ctrl+o to expand)
+  ⎿  Updated test/eval/cases.json +36
+      462          }
+      463        }
+      464      ]
+      465 +  },                                                          
+      466 +  {                                                           
+      467 +    "name": "recent spenders, spend in a window (TR)",        
+      468 +    "brief": "Son 1 ay içinde 250 lira ve üzeri alışveriş yapm
+          +ış müşterilere yüzde 20 indirim kuponu gönder sms ile",       
+      469 +    "mock": true,                                             
+      470 +    "expect": {                                               
+      471 +      "fields": [                                             
+      472 +        "total_spent"                                         
+      473 +      ],                                                      
+      474 +      "windowed": [                                           
+      475 +        "total_spent"                                         
+      476 +      ],                                                      
+      477 +      "channels": [                                           
+      478 +        "sms"                                                 
+      479 +      ],                                                      
+      480 +      "discount": 20,                                         
+      481 +      "scheduled": false                                      
+      482 +    }                                                         
+      483 +  },                                                          
+      484 +  {                                                           
+      485 +    "name": "big spenders of the last 90 days (EN)",          
+      486 +    "brief": "Email customers who spent at least 1000 TRY in t
+          +he last 90 days a 15% thank-you discount.",                   
+      487 +    "mock": true,                                             
+      488 +    "expect": {                                               
+      489 +      "fields": [                                             
+      490 +        "total_spent"                                         
+      491 +      ],                                                      
+      492 +      "windowed": [                                           
+      493 +        "total_spent"                                         
+      494 +      ],                                                      
+      495 +      "channels": [                                           
+      496 +        "email"                                               
+      497 +      ],                                                      
+      498 +      "discount": 15,                                         
+      499 +      "scheduled": false                                      
+      500 +    }                                                         
+      501    }
+     … +1 line (ctrl+o to expand)
+  ⎿  Updated test/eval/eval_test.go +29 -1
+      31          Coupon      string   `json:"coupon"`
+      32          Scheduled   *bool    `json:"scheduled"`
+      33          Unsupported bool     `json:"unsupported"`
+      34 +        // Windowed lists totals that must be limited to a wind
+         +ow ("within").                                                 
+      35 +        Windowed []string `json:"windowed"`                    
+      36  }
+      37 
+      38  type evalCase struct {
+     ...
+      73                  for i, o := range f.Operators {
+      74                          ops[i] = string(o)
+      75                  }
+      74 -                out.Fields = append(out.Fields, composer.Field{
+         -Name: f.Name, Type: string(f.Type), Operators: ops, Values: f.V
+         -alues, Description: f.Description})                            
+      76 +                out.Fields = append(out.Fields, composer.Field{
+         +Name: f.Name, Type: string(f.Type), Operators: ops, Values: f.V
+         +alues, Description: f.Description, Windowed: f.Windowed})      
+      77          }
+      78          for _, v := range cat.Variables() {
+      79                  out.Variables = append(out.Variables, composer.
+          Variable{Name: v.Name, Source: string(v.Source), MaxLen: v.MaxL
+          en, Examples: v.Examples, Description: v.Description})
+     ...
+      120          if e.Unsupported {
+      121                  out["unsupported reported"] = len(p.Unsupporte
+           d) > 0
+      122          }
+      123 +        for _, f := range e.Windowed {                        
+      124 +                out["window on "+f] = hasWindow(p.Segment, f) 
+      125 +        }                                                     
+      126          return out
+      127  }
+      128 
+      129 +// hasWindow reports whether some condition on field carries "
+          +within".                                                      
+      130 +func hasWindow(segment json.RawMessage, field string) bool {  
+      131 +        var g struct {                                        
+      132 +                Conditions []json.RawMessage `json:"conditions
+          +"`                                                            
+      133 +        }                                                     
+      134 +        if json.Unmarshal(segment, &g) != nil {               
+      135 +                return false                                  
+      136 +        }                                                     
+      137 +        for _, raw := range g.Conditions {                    
+      138 +                var c struct {                                
+      139 +                        Field  string          `json:"field"` 
+      140 +                        Within json.RawMessage `json:"within"`
+      141 +                }                                             
+      142 +                if json.Unmarshal(raw, &c) == nil && c.Field =
+          += field && c.Within != nil {                                  
+      143 +                        return true                           
+     … +11 lines (ctrl+o to expand)
+
+⏺ The test reproduces the exact production error without the fix. Checking docs
+  for anything that says deadlines count from creation, then running lint.
+
+  Searched for 1 pattern, ran 1 shell command (ctrl+o to expand)
+
+⏺ Bash(python3 - <<'EOF'
+      p='DECISIONS.md'…)
+  ⎿  bin/golangci-lint run ./...
+     internal/segmentation/chstore/compile.go:158:2: missing cases in expre
+     ssion switch: catalog.Neq, catalog.In, catalog.NotIn, catalog.Gt, cata
+     … +7 lines (ctrl+o to expand)
+  ⎿  Updated DECISIONS.md +5 -3
+      320    message sending is retried at the job level in River, so ret
+           ries survive restarts and respect rate
+      321    limits and quiet hours.
+      322  - Waiting for a 429, quiet hours or an open breaker does **not
+           ** use up attempts. A total deadline per
+      323 -  message (`SEND_DEADLINE`) bounds it instead.                
+      323 +  message (`SEND_DEADLINE`) bounds it instead. It counts from 
+          +`queued_at`: when the message was                             
+      324 +  created, or when a marketer last retried it by hand.        
+      325  - All limits are configurable through environment variables.
+      326 
+      327  **Why.** Retrying permanent errors wastes capacity; retrying s
+           ystemic ones fails thousands of messages
+     ...
+      696    while free > 0 and some tenant has work:
+      697      tenant = least recently served tenant with work
+      698      in InTenant(tenant): take up to FEEDER_QUANTUM queued, una
+           dmitted messages of sending dispatches
+      698 -                         (oldest first, FOR UPDATE SKIP LOCKED
+          -), insert their jobs, set admitted_at                         
+      699 +                         (by queued_at, FOR UPDATE SKIP LOCKED
+          +), insert their jobs, set admitted_at                         
+      700      mark the tenant served now; drop it from the list when it
+           has nothing left
+      701  ```
+      702 
+     ...
+      736  **Consequences.**
+      737  - `messages` gets `admitted_at`; the sender database gets `del
+           ivery_backlog`. The schema test lists it
+      738    as a global table.
+      738 -- Within one tenant, messages go out oldest first (by dispatch
+          -, then message id).                                           
+      739 +- Within one tenant, messages go out in the order they were qu
+          +eued (`queued_at`, then message id); a                        
+      740 +  manual retry queues a message again at the back.            
+      741  - A fairness test creates a large send for tenant A and a smal
+           l one for tenant B started later; B's
+      742    messages must all be admitted within a few feeder rounds, in
+           terleaved with A's.
+      743  - Metrics: `scc_feeder_admitted_total{channel}` and `scc_feede
+           r_tenants_waiting{channel}`; how long
+  ⎿  Updated internal/api/composer/composer_test.go +40
+      267                  t.Errorf("retry = %q, model = %s", llm.calls[1
+           ].Messages[2].Text, llm.calls[1].Model)
+      268          }
+      269  }
+      270 +                                                              
+      271 +// The plan prompt lists which totals take "within", so a brie
+          +f such as "spent 250 or more in the last                      
+      272 +// month" can be expressed instead of falling back to the all-
+          +time total.                                                   
+      273 +func TestPlanPromptNamesWindowedFields(t *testing.T) {        
+      274 +        cat := testCatalog()                                  
+      275 +        cat.Fields = append(cat.Fields,                       
+      276 +                composer.Field{Name: "total_spent", Type: "num
+          +ber", Operators: []string{"gte"}, Description: "amount spent",
+          + Windowed: true},                                             
+      277 +                composer.Field{Name: "city", Type: "enum", Ope
+          +rators: []string{"eq"}, Values: []string{"Bursa"}, Description
+          +: "city"},                                                    
+      278 +        )                                                     
+      279 +        llm := &scriptedLLM{replies: []composer.Response{reply
+          +(validPlan)}}                                                 
+      280 +        c, err := composer.New(llm, acceptRules{}, cat, compos
+          +er.Config{PlanModel: "m", ContentModel: "m", MaxTokens: 4000, 
+          +MaxRetries: 2, MaxVariants: 10})                              
+      281 +        if err != nil {                                       
+      282 +                t.Fatal(err)                                  
+      283 +        }                                                     
+      284 +        if _, err := c.ExtractPlan(context.Background(), planI
+          +nput()); err != nil {                                         
+      285 +                t.Fatal(err)                                  
+      286 +        }                                                     
+      287 +        lines := map[string]string{}                          
+      288 +        for _, l := range strings.Split(llm.calls[0].System, "
+          +\n") {                                                        
+      289 +                for _, f := range []string{"total_spent", "cit
+          +y"} {                                                         
+      290 +                        if strings.HasPrefix(l, "- `"+f+"`") {
+      291 +                                lines[f] = l                  
+      292 +                        }                                     
+      293 +                }                                             
+      294 +        }                                                     
+      295 +        tests := []struct {                                   
+      296 +                field  string                                 
+      297 +                window bool                                   
+      298 +        }{                                                    
+      299 +                {field: "total_spent", window: true},         
+      300 +                {field: "city", window: false},               
+      301 +        }                                                     
+      302 +        for _, tt := range tests {                            
+      303 +                t.Run(tt.field, func(t *testing.T) {          
+      304 +                        if got := strings.Contains(lines[tt.fi
+          +eld], `"within"`); got != tt.window {                         
+      305 +                                t.Errorf("catalog line %q ment
+          +ions within = %v, want %v", lines[tt.field], got, tt.window)  
+      306 +                        }                                     
+     … +3 lines (ctrl+o to expand)
+
+⏺ The only lint finding is in internal/segmentation/chstore/compile.go, which
+  neither of us changed. Running the full web test suite and the Go tests for
+  the packages I touched.
+
+⏺ Bash(git status --short internal/segmentation/chstore/; bin/golangci-lint run
+      ./internal/sender/... 2>&1 | tail -3; (cd web && bun run lint 2>&1 | tail
+      -2 && bun run…)
+  ⎿   M internal/segmentation/chstore/compile.go
+      M internal/segmentation/chstore/compile_test.go
+      M internal/segmentation/chstore/store_test.go
+     … +18 lines (ctrl+o to expand)
+  ⎿  Updated DECISIONS.md +11 -2
+      144  delivery harmless (37). Found while comparing with Dittofeed,
+           which counts with `uniqState`
+      145  (docs/research/dittofeed-comparison.md).
+      146 
+      147 -**Consequences.** Rule fields are limited to what the feature 
+          -table holds; the same list is the allowed                     
+      148 -field list for the LLM. If preview p95 goes above about 1 seco
+          -nd, saved segments and precomputation are                     
+      147 +**Windowed totals.** "Spent 250 or more in the last month" can
+          +'t come from a stored value without going                     
+      148 +stale, so `total_orders` and `total_spent` take an optional `w
+          +ithin` window that is applied at query                        
+      149 +time: the condition becomes a `customer_id IN (…)` subquery th
+          +at sums the tenant's purchases since                          
+      150 +`as_of` minus the window, through the parameterized view `purc
+          +hases_v(tenant = …)`. These conditions                        
+      151 +read per-purchase rows, so their cost grows with purchases, as
+          + the all-time totals already did; the                         
+      152 +reader's per-query limits still bound them. *Alternatives:* fi
+          +xed fields such as `spent_30d` (rejected:                     
+      153 +only some windows, and they go stale without a refresh job); p
+          +er-customer daily rollups (later, if                          
+      154 +preview p95 for windowed rules goes above about 1 second).    
+      155 +                                                              
+      156 +**Consequences.** Rule fields are limited to what the feature 
+          +table and the purchases view hold; the                        
+      157 +same list is the allowed field list for the LLM. If preview p9
+          +5 goes above about 1 second, saved segments and precomputation
+          + are                                                          
+      158  the next step.
+      159 
+      160  ## 5. Frozen segments are Roaring bitmaps; UUIDv7 everywhere e
+           lse
+  ⎿  Updated docs/architecture.md +2 -1
+      354  | `events` | ReplacingMergeTree (by `event_id`) | `cart_add`,
+           `purchase`, …; batches inserted with an `insert_deduplication_
+           token` |
+      355  | `purchases` | ReplacingMergeTree, `ORDER BY (tenant_id, cust
+           omer_id, event_id)` | One row per purchase event; `total_order
+           s` and `total_spent` are read from it with `FINAL`, so a repea
+           ted `event_id` counts once |
+      356  | `customer_features` | AggregatingMergeTree via materialized
+           view | Only aggregates that are safe to repeat: `maxState` / `
+           argMaxState` for latest values (`last_cart_add_at`, `last_purc
+           hase_at`, profile fields) |
+      357 -| `customer_features_v` | View | Joins `customer_features` wit
+          -h purchase totals and the latest consent; the only thing rule 
+          -queries read |                                                
+      357 +| `customer_features_v` | View | Joins `customer_features` wit
+          +h purchase totals and the latest consent; what rule queries re
+          +ad |                                                          
+      358 +| `purchases_v` | View | One tenant's purchases (`FINAL`); rea
+          +d by rule conditions that limit a total to a recent window |  
+      359  | `consent` | ReplacingMergeTree (latest per customer × channe
+           l) | Read with `argMax` / `FINAL`; eventually consistent |
+      360  | `snapshots`, `snapshot_status` | MergeTree / ReplacingMergeT
+           ree | Roaring bitmap per snapshot; status rows |
+  ⎿  Updated docs/segment-rules.md +25 -6
+      21  | `city` | enum | `eq`, `neq`, `in`, `not_in` | Fixed list of v
+          alues |
+      22  | `language` | enum | `eq`, `in` | Enabled languages |
+      23  | `loyalty_tier` | enum | `eq`, `neq`, `in`, `not_in` | |
+      24 -| `total_orders` | number | `eq`, `gt`, `gte`, `lt`, `lte`, `be
+         -tween` | |                                                     
+      25 -| `total_spent` | number | `gt`, `gte`, `lt`, `lte`, `between` 
+         -| |                                                            
+      24 +| `total_orders` | number | `eq`, `gt`, `gte`, `lt`, `lte`, `be
+         +tween` | Optional `within` window |                            
+      25 +| `total_spent` | number | `gt`, `gte`, `lt`, `lte`, `between` 
+         +| In TRY; optional `within` window |                           
+      26  | `last_cart_add_at` | timestamp | `within_last`, `not_within_l
+          ast`, `is_null`, `is_not_null` | Relative windows only |
+      27  | `last_purchase_at` | timestamp | `within_last`, `not_within_l
+          ast`, `is_null`, `is_not_null` | |
+      28  | `signup_at` | timestamp | `within_last`, `not_within_last` |
+          |
+     ...
+      71    `not_within_last` includes customers who never did it ("no pu
+          rchase in the last 30 days" includes
+      72    customers who never bought).
+      73  - `between` takes `{min, max}`, both inclusive; `in` and `not_i
+          n` take a list.
+      74 +- The totals `total_orders` and `total_spent` take an optional 
+         +`within: {amount, unit}` that counts                           
+      75 +  only purchases in that recent window. Without it they count e
+         +very purchase. "Spent 250 or more in                           
+      76 +  the last month":                                             
+      77 +  `{ "field": "total_spent", "operator": "gte", "value": 250, "
+         +within": { "amount": 1, "unit": "month" } }`.                  
+      78 +  A customer with no purchase in the window has a total of 0, s
+         +o "spent less than 100 in the last                             
+      79 +  week" includes customers who bought nothing. `within` on any 
+         +other field is `within_not_allowed`.                           
+      80  - Limits (configurable): depth ≤ `RULE_MAX_DEPTH` (3), conditio
+          ns ≤ `RULE_MAX_CONDITIONS` (20),
+      81    values in `in` ≤ `RULE_MAX_IN_VALUES` (100), `amount` between
+           1 and 365.
+      82 
+     ...
+      105  - Values are always ClickHouse query parameters (`{p0:String}`
+           ), sent separately from the SQL text.
+      106  - `now()` is never used; `{as_of:DateTime64}` is a parameter,
+           so a snapshot can be reproduced and tests
+      107    are deterministic.
+      102 -- Rule queries read the **parameterized view** `customer_featu
+          -res_v(tenant = {tenant:UUID})`. The                           
+      103 -  tenant comes from the request context, never from the rule; 
+          -the view filters every table it reads                         
+      104 -  by it, and a query without the parameter doesn't run. The ru
+          -le format has no way to name                                  
+      105 -  `tenant_id`.                                                
+      108 +- Rule queries read the **parameterized views** `customer_feat
+          +ures_v(tenant = {tenant:UUID})` and, for                      
+      109 +  totals with `within`, `purchases_v(tenant = {tenant:UUID})`.
+          + The tenant comes from the request                            
+      110 +  context, never from the rule; the views filter every table t
+          +hey read by it, and a query without the                       
+      111 +  parameter doesn't run. The rule format has no way to name `t
+          +enant_id`.                                                    
+      112 
+      113  The example rule above becomes:
+      114 
+     ...
+      122    AND cart_open = {p2:Bool})
+      123  ```
+      124 
+      125 +A total with `within` becomes a subquery over the tenant's pur
+          +chases. "Spent 250 or more in the last                        
+     … +15 lines (ctrl+o to expand)
+  ⎿  Updated internal/segmentation/chstore/compile.go +2
+      164                  return true
+      165          case catalog.Between:
+      166                  return v.Range.Min == 0
+      167 +        case catalog.Gt, catalog.Neq, catalog.In, catalog.NotI
+          +n, catalog.WithinLast, catalog.NotWithinLast, catalog.IsNull, 
+          +catalog.IsNotNull:                                            
+      168 +                // gt: 0 is never above a value of zero or mor
+          +e; the others don't apply to totals.                          
+      169          }
+      170          return false
+      171  }
+⏺ All tests pass; the compile.go lint error comes from uncommitted segmentation
+  changes outside this work. I'm rebuilding the running stack next to check the
+  migration, the new UI and the endpoint. · summary
+
+  Searched for 1 pattern, ran 1 shell command (ctrl+o to expand)
+
+⏺ Migration applied, and every existing message got queued_at = created_at.
+  Re-running the same probe (an id that matches nothing):
+
+  Called claude-in-chrome 4 times, ran 1 shell command (ctrl+o to expand)
+
+⏺ Retry works now. The Live page sorts failed recipients into two groups, and
+  "Retry all failed" sends every retryable one without ticking anything. I
+  didn't click retry on your real messages; the endpoint check used an id that
+  matches nothing.
+
+  The original bug was a database permission: the app's role isn't allowed to
+  change created_at, and the retry statement tried to.
+  - Retry now sets a new queued_at column instead, and created_at stays the real
+    creation time. Migration
+    internal/sender/pgstore/migrations/00003_queued_at.sql copies created_at
+    into it for existing messages.
+  - The admission order, the send deadline and the consent re-check all count
+    from queued_at now, so a retried message goes to the back of the queue and
+    gets a fresh deadline.
+  - The new test internal/sender/pgstore/retry_test.go runs as the same role as
+    the real service. With the old statement it fails with the same permission 
+    denied error you hit, and it passes with the fix. It also checks that
+    undelivered messages aren't retried and that another tenant can't retry
+    yours.
+  - To fill the new column for all tenants at once, the migration turns off
+    forced row-level security on messages for that one step. It's back on before
+    the migration's transaction commits.
+  - I updated DECISIONS.md (#15 and #36) to say ordering and the deadline count
+    from queued_at.
+
+  UI changes, now in their own component web/src/components/FailedRecipients.vue
+  with tests:
+  1. "Retry all failed (N)": N comes from the live counts for the whole send,
+     not just the 200 rows on screen. The page fetches the ids and sends up to
+     10,000, the most one retry request accepts. "Retry selected (n)" only shows
+     up once you tick rows.
+  2. Two groups: "Can be retried" comes first, then "Not delivered". They're
+     loaded separately, so undelivered rows can no longer push retryable ones
+     out of the list.
+  3. Explanation: the "Not delivered" header says the provider accepted those
+     messages and later reported they didn't arrive. Those rows have no
+     checkbox. The four new text strings are in both en.json and tr.json.
+
+  Checks: the sender and api Go tests, the web tests, the type check and the
+  translation-key check all pass. make lint fails on one thing: a missing-cases
+  warning in internal/segmentation/chstore/compile.go, which has uncommitted
+  segmentation changes separate from this work. I rebuilt sender, api and web in
+  your running stack, so the migration is applied. Your campaign page now shows
+  "Başarısızları tekrar dene (16)", 16 rows you can tick, and 59 undelivered
+  rows under the explanation.
+
+  Before you retry this campaign: all 16 retryable messages failed with
+  invalid_recipient, which is a permanent error, so they'll most likely fail
+  again. FEATURES.md (F11) says only failure reasons worth retrying should be
+  selected by default. "Retry all" doesn't filter by reason yet; I can add that
+  if you want.
+
+  Nothing is committed.
+
+✻ Baked for 9m 4s · done 12:37

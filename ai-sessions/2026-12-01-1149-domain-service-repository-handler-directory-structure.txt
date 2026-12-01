@@ -1,0 +1,93 @@
+ ▐▛███▛█   Claude Code v2.1.333
+▝▜██████▀  Opus 5.5 · Claude Pro
+ ▝▝   ▝▝   ~/Code/case-studies/insider-smart-campaign-composer
+
+
+❯ Current dir structure vs domain, service, repository, handler separation?     
+
+  Searched for 1 pattern, listed 1 directory, ran 3 shell commands (ctrl+o to expand)
+
+⏺ Still mapping the layout: the api service follows the layering cleanly, but
+  the sender's HTTP handler talks to the store directly. I'm checking how far
+  that goes.
+
+  Searched for 1 pattern, ran 1 shell command (ctrl+o to expand)
+
+⏺ Short answer: the four layers are all there, but each is grouped by domain
+  concept rather than by layer. There's no services/ or repositories/ folder.
+  That's deliberate (DECISIONS.md #23). What keeps the layers apart is the
+  import direction, which depguard enforces, not the folder names.
+
+  How the classic layers map
+
+  Classic layer: Domain (entities, rules)
+  Here: One package per concept, holding the aggregate with unexported fields
+    and methods that enforce its rules
+  Example: api/campaign/campaign.go (Campaign.Approve), segmentation/rule,
+    sender/dispatch
+  ────────────────────────────────────────
+  Classic layer: Service (use cases)
+  Here: service.go inside the same concept package. It loads, calls the domain
+    method and saves with a version check
+  Example: api/campaign/service.go (Service.Create/Approve/Launch/HandOver),
+    segmentation/snapshot/service.go
+  ────────────────────────────────────────
+  Classic layer: Repository
+  Here: Interfaces live in the package that uses them (campaign.Store,
+    snapshot.Store, delivery.Store). The code that implements them sits in one
+    storage package per service
+  Example: api/pgstore, sender/pgstore, segmentation/chstore,
+    segmentation/kafkastore. Each is checked at compile time: var _
+    campaign.Store = (*CampaignStore)(nil)
+  ────────────────────────────────────────
+  Classic layer: Handler
+  Here: httpapi, which implements the server generated from OpenAPI and
+    converts between request types and domain types
+  Example: api/httpapi, sender/httpapi, segmentation/httpapi
+  ────────────────────────────────────────
+  Classic layer: Outbound clients (no classic equivalent)
+  Here: *client adapters behind interfaces the consumer declares
+  Example: api/segclient, api/senderclient, sender/providerclient
+  ────────────────────────────────────────
+  Classic layer: Wiring
+  Here: <service>.go at the root of each service, plus cmd/<binary>/main.go
+  Example: internal/sender/sender.go
+
+  Compared with layer folders, this keeps a domain type and its use cases
+  together. It also stops a dependency from pointing the wrong way, and you
+  avoid generic package names like service or models. The cost is that the
+  "repository layer" is spread out: the interfaces sit in many packages, while
+  the code behind them is concentrated in one pgstore per service.
+
+  Where the code doesn't match its own rules
+
+  1. The sender has no use-case layer. sender/httpapi/httpapi.go:43 holds
+     *pgstore.Store directly and calls s.store.Create, Control, Retry, Suppress
+     and ApplyCallback (lines 135–326). So the sender's handler goes straight to
+     the repository. The api goes through campaign.Service instead. The sender
+     also has no dispatch.Store interface, so its handlers can't be tested
+     without Postgres. Some orchestration, such as Control taking a callback
+     that runs d.Pause / Resume / Cancel, lives in the store.
+  2. dispatch.Dispatch isn't a rich aggregate. It embeds an exported State
+     (dispatch.go:96, &Dispatch{State: s}), so any caller can read and write
+     d.Status or Cursors directly. That breaks the "unexported fields" rule that
+     campaign.Campaign follows (campaign.go:98).
+  3. docs/architecture.md:257–305 is out of date. It lists packages that don't
+     exist: api/{user,audit,live},
+     sender/{message,quiethours,tracking,provider}, platform/{retry,llmjson}. It
+     leaves out several that do: api/{access,members,ingestkeys,settings},
+     sender/{feeder,optout,providerclient},
+     segmentation/{kafkastore,previewcache},
+     internal/{emailhtml,ingestkey,unsubscribe}.
+  4. Use cases aren't always in service.go. segmentation/audience and ingest
+     keep them in the package's main file, and sender/fanout and delivery keep
+     them in job workers. That's acceptable under the decision ("each holding …
+     their use cases"), just less consistent.
+
+  The api and segmentation services already match the structure you'd want. The
+  real gap is the sender: it would need a dispatch.Service with a dispatch.Store
+  interface between httpapi and pgstore, and Dispatch's fields would need to
+  become unexported behind FromState / State(). I can make that change and
+  update the outdated layout section of the architecture doc too.
+
+✻ Worked for 38s · done 11:50

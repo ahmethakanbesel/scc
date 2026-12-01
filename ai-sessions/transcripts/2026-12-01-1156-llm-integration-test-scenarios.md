@@ -467,7 +467,7 @@ func toMap(environ []string) map[string]string {
 **🔧 Bash** — Recreate api container with real LLM env and verify
 
 ```
-docker compose up -d --no-build --wait api 2>&1 | tail -3; docker compose exec -T api /app version 2>/dev/null; docker inspect scc-api-1 --format '{{range .Config.Env}}{{println .}}{{end}}' | grep -i anthropic | sed 's/\(API_KEY=sk-ant-usr-\).*/\1…redacted/'; docker compose logs api --since 1m 2>&1 | grep -i -m5 'llm\|anthropic\|listen'
+docker compose up -d --no-build --wait api 2>&1 | tail -3; docker compose exec -T api /app version 2>/dev/null; docker inspect scc-api-1 --format '{{range .Config.Env}}{{println .}}{{end}}' | grep -i anthropic | sed 's/\(API_KEY=sk-ant-<redacted>\).*/\1…redacted/'; docker compose logs api --since 1m 2>&1 | grep -i -m5 'llm\|anthropic\|listen'
 ```
 <details><summary>Result</summary>
 

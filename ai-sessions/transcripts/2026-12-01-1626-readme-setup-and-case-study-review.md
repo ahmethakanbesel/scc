@@ -2379,8 +2379,8 @@ Sevgiler,
 ---
 {"agentType":"general-purpose","isBuiltIn":true,"launchedWithDefaults":true,"description":"Sketch Construction Grid direction","toolUseId":"toolu_01GSP8XTkxr1t921EkUAPfZv","spawnDepth":1,"requestShape":"background","requestNonInteractive":true,"model":"claude-opus-5-5","modelNotNamed":true,"pickedEffortModel":"claude-opus-5-5"}{"agentType":"general-purpose","isBuiltIn":true,"launchedWithDefaults":true,"description":"Sketch Density Mosaic direction","toolUseId":"toolu_01As89TKyxDn7tyUoLKJi16i","spawnDepth":1,"requestShape":"background","requestNonInteractive":true,"model":"claude-opus-5-5","mod
 --- keys
-   2 sk-ant-admi
-  35 sk-ant-usr-
+   2 sk-ant-<redacted>
+  35 sk-ant-<redacted>
 --- emails
   94 admin@example.com
   38 <redacted-email>
@@ -2492,7 +2492,7 @@ TZ = timezone(timedelta(hours=3))  # Istanbul
 REDACTIONS = [
     (re.compile(r"sk-ant-[A-Za-z0-9_\-]{6,}"), "sk-ant-<redacted>"),
     (re.compile(r"(ANTHROPIC_API_KEY\s*[=:]\s*)[\"']?[^\s\"'`]{6,}"), r"\1<redacted>"),
-    (re.compile(r"(?i)ahmethakan\.besel@gmail\.com"), "<redacted-email>"),
+    (re.compile(r"(?i)<redacted-email>"), "<redacted-email>"),
     (re.compile(r"\b[recruiter]\b"), "[recruiter]"),
     (re.compile(re.escape(HOME)), "~"),
     (re.compile(r"-~-"), "-~-"),
@@ -4570,7 +4570,7 @@ cd ~/Code/case-studies/insider-smart-campaign-composer/ai-sessions && echo "keys
 <details><summary>Result</summary>
 
 ```
-keys:    1 sk-ant-admi    2 sk-ant-usr- 
+keys:    1 sk-ant-<redacted>    2 sk-ant-<redacted> 
 gmail: 
 [recruiter]:        1
 home:        0
@@ -4611,7 +4611,7 @@ grep -rnoE '.{40}sk-ant-(admi|usr-).{40}' . | head; grep -rnoE '.{30}[recruiter]
 <details><summary>Result</summary>
 
 ```
-2026-12-01-1156-llm-integration-test-scenarios.md:470: | grep -i anthropic | sed 's/\(API_KEY=sk-ant-usr-\).*/\1…redacted/'; docker compose logs 
+2026-12-01-1156-llm-integration-test-scenarios.md:470: | grep -i anthropic | sed 's/\(API_KEY=sk-ant-<redacted>\).*/\1…redacted/'; docker compose logs 
 2026-12-01-1626-readme-setup-and-case-study-review.md:2371:tokens; grep -ohE '(ghp_|gho_|github_pat_|xox[bp]-|AKIA)[A-Za
 ```
 </details>
@@ -4619,14 +4619,14 @@ grep -rnoE '.{40}sk-ant-(admi|usr-).{40}' . | head; grep -rnoE '.{30}[recruiter]
 **🔧 Bash** — Show lines with partial key prefixes and name
 
 ```
-grep -rn 'sk-ant-admi\|sk-ant-usr-' . | cut -c1-220; grep -rn '[recruiter]' . | cut -c1-200
+grep -rn 'sk-ant-<redacted>\|sk-ant-<redacted>' . | cut -c1-220; grep -rn '[recruiter]' . | cut -c1-200
 ```
 <details><summary>Result</summary>
 
 ```
 2026-12-01-1156-llm-integration-test-scenarios.md:470:docker compose up -d --no-build --wait api 2>&1 | tail -3; docker compose exec -T api /app version 2>/dev/null; docker inspect scc-api-1 --format '{{range .Config.Env
-2026-12-01-1626-readme-setup-and-case-study-review.md:2382:   2 sk-ant-admi
-2026-12-01-1626-readme-setup-and-case-study-review.md:2383:  35 sk-ant-usr-
+2026-12-01-1626-readme-setup-and-case-study-review.md:2382:   2 sk-ant-<redacted>
+2026-12-01-1626-readme-setup-and-case-study-review.md:2383:  35 sk-ant-<redacted>
 2026-12-01-1626-readme-setup-and-case-study-review.md:2496:    (re.compile(r"\b[recruiter]\b"), "[recruiter]"),
 ```
 </details>
@@ -4690,5 +4690,793 @@ personal details are redacted.
 - Started: 2026-12-01 12:25 (Istanbul)
 - Exported from Claude Code. Thinking, system reminders and images a
 … [1502 more characters]
+```
+</details>
+
+## 🤖 Claude
+
+Committing the export (re-exported right before, so this session is included up to this point):
+
+**🔧 Bash** — Re-export, verify clean, commit ai-sessions
+
+```
+rm -rf ai-sessions && python3 -I /private/tmp/claude-501/-~-Code-case-studies-insider-smart-campaign-composer/c5db8601-71ad-4b56-960c-440efc1eef52/scratchpad/export_sessions.py ~/.claude/projects/-~-Code-case-studies-insider-smart-campaign-composer ai-sessions >/dev/null && (grep -rlE '[recruiter]|sk-ant-[A-Za-z0-9_-]{6,}[^>]|@gmail\.com|~' ai-sessions | grep . && echo LEAK || echo clean) && git add ai-sessions && git commit -q -m "docs: add Claude Code session exports" >/dev/null 2>&1; git log --oneline -9; git status --short
+```
+<details><summary>Result</summary>
+
+```
+clean
+d4dd8f3 docs: add Claude Code session exports
+4834411 test: put quiet hours back after the smoke test
+8234458 docs: index decision 40 and name the prompt versions in use
+e74e742 ci: reject raw text in component templates
+4f2cd7d fix: show Nuxt UI texts in the app's language
+4f87fcc fix: retry all only queues dead messages; live numbers add up
+34794cf test: prove the sender store doesn't leak across tenants
+4f0d4a3 docs: list host tools and frontend install for tests in README
+7da8afa docs: add architecture diagram and room for improvement
+?? .impeccable/
+?? PRODUCT.md
+?? prototypes/
+```
+</details>
+
+## 🤖 Claude
+
+I committed the README change, fixed #4, #5 and #6, and exported the Claude Code sessions to `ai-sessions/`. Lint, the frontend tests and the new sender test pass, and I checked the UI fixes on a fresh stack built from HEAD. I didn't re-run the whole Go suite, since the only Go change is a test file.
+
+## Commits (8, local, not pushed)
+```
+d4dd8f3 docs: add Claude Code session exports
+4834411 test: put quiet hours back after the smoke test
+8234458 docs: index decision 40 and name the prompt versions in use
+e74e742 ci: reject raw text in component templates
+4f2cd7d fix: show Nuxt UI texts in the app's language
+4f87fcc fix: retry all only queues dead messages; live numbers add up
+34794cf test: prove the sender store doesn't leak across tenants
+4f0d4a3 docs: list host tools and frontend install for tests in README
+```
+
+## #4: docs that didn't match the code
+- **Retry:** "Retry all" now queues only `dead` messages (unknown outcome, or out of attempts or time). Messages the provider rejected (`failed`) sit in their own "Rejected by the provider" group and are retried only if you tick them, because a retry goes to the same contact. This matches F11; I updated F11 and `docs/architecture.md` to describe it.
+- **Raw-text lint:** the docs claimed it existed and it didn't, so I built it. `web/scripts/check-raw-text.ts` uses Vue's template parser and now runs in `bun run lint`. The templates were already clean, and a test file with raw text made it fail as expected. Decision 33 named an ESLint plugin, so I updated it to say why we use a script instead.
+- **Small fixes:** decision 40 is now in the `DECISIONS.md` index, and `docs/llm.md` names the files and prompt versions actually in use.
+- **Leak tests:** I checked. The sender store only had a cross-tenant case for retry, so I added `internal/sender/pgstore/leak_test.go`. It tries 10 things tenant B could do to tenant A's data and confirms A's data is unchanged afterwards. It passes.
+
+## #5: dashboard numbers
+- The channel label said "audience 575" but was really the count of people with consent and a contact info. It now says "575 erişilebilir" / "575 reachable", so it lines up with sent (539 of 545 in the test run) and with skipped (no consent).
+- Undelivered rows now say "sağlayıcı bildirdi" ("reported by the provider") instead of "—" or an error left over from an earlier attempt. The provider's callback carries no reason, so there's nothing more specific to show.
+
+## #6: smaller issues
+- Nuxt UI's own texts were always in English because `<UApp :locale="undefined">` never set a language. They now follow TR/EN, so the sidebar toggle reads "Kenar çubuğunu aç". There's a test for the locale mapping.
+- `make smoke` now puts the tenant's own quiet hours back when it exits. Checked: 22:00–09:00 before and after the run.
+
+## ai-sessions/
+Eight sessions and 10 subagent transcripts, written as Markdown (about 2.7 MB), with an index in `ai-sessions/README.md`. They include prompts, Claude's replies and tool calls with long output shortened. Thinking, system reminders and screenshots are left out.
+
+**Redaction:** one session had a real API key pasted into a prompt. That key, your email, the recruiter's name from the case email and your home path are all replaced, and a final scan of the export found none left. You should still revoke that key, since it sits unredacted in your local session files. Read the exports yourself before sending, as the case email asks. The export script is outside the repo, at `/private/tmp/claude-501/-~-Code-case-studies-insider-smart-campaign-composer/c5db8601-71ad-4b56-960c-440efc1eef52/scratchpad/export_sessions.py`, so it can be re-run later. The commit only includes this session up to the point I exported it.
+
+Three untracked items are still uncommitted because they were already there before I started: `.impeccable/` (a tool cache), `PRODUCT.md`, and `prototypes/insider-reference`, which has its own `node_modules`. Do you want `PRODUCT.md` committed?
+
+Your own `scc` stack is running again with its data untouched. The test stack and its volumes are deleted.
+
+## 👤 User
+
+commit and push
+
+**🔧 Bash** — List untracked files, remote and branch
+
+```
+git status --short -uall | head -40; git status --short -uall | wc -l; git remote -v; git branch -vv | head -3; grep -rn 'PRODUCT.md\|\.impeccable\|prototypes' README.md CLAUDE.md DESIGN.md .gitignore | head
+```
+<details><summary>Result</summary>
+
+```
+?? .impeccable/mocks/decision/_brief.md
+?? .impeccable/mocks/decision/assigned-dashboard.html
+?? .impeccable/mocks/decision/assigned.html
+?? .impeccable/mocks/decision/challenger-density-dashboard.html
+?? .impeccable/mocks/decision/challenger-density.html
+?? .impeccable/mocks/decision/challenger-grid.html
+?? .impeccable/mocks/decision/challenger-wayfinding-dashboard.html
+?? .impeccable/mocks/decision/challenger-wayfinding.html
+?? .impeccable/mocks/decision/model-pick-dashboard.html
+?? .impeccable/mocks/decision/model-pick.html
+?? .impeccable/mocks/decision/payload.json
+?? .impeccable/mocks/decision/shots/assigned-dashboard.png
+?? .impeccable/mocks/decision/shots/assigned.png
+?? .impeccable/mocks/decision/shots/challenger-density-dashboard.png
+?? .impeccable/mocks/decision/shots/challenger-density.png
+?? .impeccable/mocks/decision/shots/model-pick-dashboard.png
+?? .impeccable/mocks/decision/shots/model-pick.png
+?? .impeccable/mocks/reference/crop-unified-profile.png
+?? .impeccable/mocks/reference/crop-user-profile-panels.png
+?? .impeccable/mocks/reference/crop-user-profile-top.png
+?? .impeccable/mocks/reference/insider-360.png
+?? .impeccable/questions/df952587.hand.json
+?? .impeccable/questions/df952587.log
+?? .impeccable/questions/df952587.state.json
+?? .impeccable/questions/roll.json
+?? .impeccable/review/insider-reference/campaigns-1280.png
+?? .impeccable/review/insider-reference/campaigns-tall.png
+?? .impeccable/review/insider-reference/campaigns.png
+?? .impeccable/review/
+… [729 more characters]
+```
+</details>
+
+**🔧 Bash** — Read rest of PRODUCT.md
+
+```
+sed -n 20,200p PRODUCT.md
+```
+<details><summary>Result</summary>
+
+```
+**Secondary:** an admin who manages users, roles, channel permissions, languages and quiet hours; a
+viewer who only reads results.
+
+**Evaluation audience:** this is a case study for Insider One (AI Software Engineer role). Insider
+engineers review the working product, its code and its decisions.
+
+## Product Purpose
+
+Turn a campaign brief written in plain language into a ready-to-send campaign: Claude proposes the
+audience segment, channels, schedule, A/B variants and the content for every channel × language ×
+variant; the marketer reviews, edits and approves; the system sends reliably through a queue and shows
+delivery live. Success: a marketer goes from brief to a running, trustworthy send in minutes, and always
+understands what will be sent to whom.
+
+## Positioning
+
+Claude suggests, the human decides. Every AI proposal is visible, explained (`assumptions`,
+`unsupported`), checked by the backend and editable before anything is sent. Reliability is visible,
+not hidden: retries, rate limits, quiet hours and circuit breakers are shown as they happen.
+
+## Operating Context
+
+- Flow: brief → plan (segment rule, reach preview, channels, schedule, variants) → content grid
+  (streamed, character counters, per-piece edit or regenerate) → approve → launch now or schedule →
+  live dashboard → failed recipients (retry or export).
+- Content is a grid: channel (SMS, email) × language (TR, EN, configurable) × variant (up to 10).
+- Limits that shape the UI: SMS ≤ 160 characters, email subjec
+… [2514 more characters]
+```
+</details>
+
+## 🤖 Claude
+
+Nothing sensitive in it. Committing and pushing:
+
+**🔧 Bash** — Commit PRODUCT.md and push main
+
+```
+git add PRODUCT.md && git commit -q -m "docs: add product context for UI work" >/dev/null 2>&1; git log --oneline -1 && git push origin main 2>&1 | tail -3 && git status -sb | head -1
+```
+<details><summary>Result</summary>
+
+```
+d3cbaa7 docs: add product context for UI work
+To https://github.com/ahmethakanbesel/scc.git
+   4f0d4a3..d3cbaa7  main -> main
+## main...origin/main
+```
+</details>
+
+## 🤖 Claude
+
+I committed `PRODUCT.md` (`d3cbaa7 docs: add product context for UI work`) and pushed `main` to `github.com/ahmethakanbesel/scc`. The push carried the 8 commits from this session's fixes and session export; your README commit (`4f0d4a3`) was already on GitHub.
+
+I left two things untracked on purpose:
+- **`.impeccable/`**: the design tool's working files, including screenshots of Insider's real product (for example `insider-360.png`). I didn't want to push those to a public repo you're sending to Insider.
+- **`prototypes/insider-reference/`**: the UI mock modelled on Insider's product, a separate app with its own `node_modules`.
+
+`PRODUCT.md` mentions `prototypes/insider-reference/` as the working mock, so that path won't exist in the repo. If you want the prototype included, I can commit just its source files without the build output and dependencies.
+
+## 👤 User
+
+trim product.md
+
+**🔧 Write**
+
+`~/Code/case-studies/insider-smart-campaign-composer/PRODUCT.md`
+```
+# Product
+
+<!-- impeccable:product-schema 1 -->
+
+## Platform
+
+Web, desktop-first. Vue 3 + Nuxt UI 4 (without Nuxt), Bun (DECISIONS.md, 25).
+
+## Users
+
+A CRM marketer at an e-commerce brand who writes briefs in Turkish or English, reviews generated content
+and watches sends; an admin who manages users, permissions, languages and quiet hours; a viewer who only
+reads results.
+
+## Product Purpose
+
+Brief in plain language → the AI proposes segment, channels, schedule, variants and content → the
+marketer edits and approves → reliable sending with a live dashboard. Features: FEATURES.md.
+
+## Brand Commitments
+
+- UI copy never names a model or vendor: it says "the AI" ("yapay zekâ").
+- Visual style: dark navy sidebar, light blue-grey page, flat white panels with 1px borders and small
+  radii, small uppercase panel titles, an indigo accent. Tokens and patterns: DESIGN.md.
+- All data in the demo is synthetic.
+
+## Product Principles
+
+1. Nothing is sent without an explicit, informed approval.
+2. Show the AI's assumptions, unsupported requests and check results.
+3. Reliability is visible: retries, rate limits, quiet hours and breakers show as they happen.
+4. Every number on screen comes from th
+… [138 more characters]
+```
+<details><summary>Result</summary>
+
+```
+The file ~/Code/case-studies/insider-smart-campaign-composer/PRODUCT.md has been updated successfully. (file state is current in your context — no need to Read it back)
+```
+</details>
+
+## 🤖 Claude
+
+I trimmed `PRODUCT.md` from 82 lines to 35. It isn't committed yet.
+
+**Kept:** the schema marker and the main headings, so the design tool can still read it, plus users, purpose, the "the AI" wording rule, the product principles and accessibility.
+
+**Removed:**
+- Text that repeated `FEATURES.md` and `DESIGN.md` (the flow, limits, sending details). It now links to those files instead.
+- The note that this is a case study for Insider One.
+- "Insider One's product UI is the reference." The visual style is now described on its own terms: navy sidebar, flat white panels, indigo accent.
+- The link to `prototypes/insider-reference/`, which isn't in the repo.
+
+Say if you want it committed and pushed.
+
+## 👤 User
+
+commit and push
+
+**🔧 Bash** — Commit trimmed PRODUCT.md and push
+
+```
+git add PRODUCT.md && git commit -q -m "docs: trim product context to what the UI work needs" >/dev/null 2>&1; git log --oneline -1 && git push origin main 2>&1 | tail -1 && git status -sb | head -1
+```
+<details><summary>Result</summary>
+
+```
+0bb3598 docs: trim product context to what the UI work needs
+   d3cbaa7..0bb3598  main -> main
+## main...origin/main
+```
+</details>
+
+## 🤖 Claude
+
+I committed the shorter `PRODUCT.md` as `0bb3598` ("docs: trim product context to what the UI work needs") and pushed it, so `main` on GitHub matches your local branch. `.impeccable/` and `prototypes/` are still untracked, as before.
+
+> `/export` 
+
+## 👤 User
+
+did you use /export command for exports?
+
+## 🤖 Claude
+
+No. I can't run built-in slash commands like `/export`; only you can type those. I wrote a small Python script instead. It reads the raw session files Claude Code keeps under `~/.claude/projects/` and turns each one into Markdown.
+
+Here is how that differs from `/export`:
+
+- **It covers every session at once.** `/export` saves only the session it's run in. My script exported all 8 sessions in this folder plus the 10 subagent transcripts.
+- **It redacts.** It removed the API key you pasted into one prompt, your email, the recruiter's name and your home path. `/export` writes everything as it is, so you would have to clean those out yourself.
+- **It shortens and leaves things out.** Long tool inputs and results are cut short, and thinking, system reminders and screenshots are dropped. `/export` writes a plain-text transcript in its own layout.
+
+The case email mentions `/export` by name, so a reviewer might expect that format. Two caveats about what's in the repo now:
+
+- The header of each file in `ai-sessions/` says "Exported from Claude Code", which could be read as meaning `/export`. I can change it to say the files were converted from the local session transcripts by a script, and name the script.
+- If you want real `/export` files too, you can resume each session with `claude --resume <session-id>` and run `/export` in it. You'd then need to remove the API key from the `e8e92866` session yourself before committing. Either way, you should revoke that key.
+
+Do you want me to fix the wording, or do you prefer to add the `/export` files?
+
+## 👤 User
+
+use /export
+
+## 🤖 Claude
+
+I can't run `/export` myself: built-in slash commands only work when you type them. If you give it a file name, it writes straight to that file and skips the dialog you cancelled. Here are the steps.
+
+**1. This session:** type this here:
+```
+/export ai-sessions/2026-12-01-1626-readme-setup-and-case-study-review.txt
+```
+
+**2. The other seven:** run these in the project folder. For each one, resume the session, run the `/export` line, then quit with `/exit`.
+
+| Resume | Then type |
+|---|---|
+| `claude --resume 21543dda-1478-4754-99a8-d44c226cfe18` | `/export ai-sessions/2026-11-30-1443-feature-lists-from-case-txt.txt` |
+| `claude --resume 29b3dde5-71cc-45ba-85d7-2f4930333e37` | `/export ai-sessions/2026-12-01-1149-domain-service-repository-handler-directory-structure.txt` |
+| `claude --resume e8e92866-2333-4c7c-a136-e852313cfdd5` | `/export ai-sessions/2026-12-01-1156-llm-integration-test-scenarios.txt` |
+| `claude --resume 417e3dfd-13e8-457d-8dd0-831bca65834a` | `/export ai-sessions/2026-12-01-1217-impeccable-chart-polish.txt` |
+| `claude --resume 993d29c6-1973-4cdc-b77b-05626250dec0` | `/export ai-sessions/2026-12-01-1223-duzce-sms-indirim-kuponu.txt` |
+| `claude --resume 54c49c9a-dd8f-479e-9ae1-3e1fcf83ce0a` | `/export ai-sessions/2026-12-01-1225-failed-recipient-retry-in-campaign.txt` |
+| `claude --resume 36cd6d8a-47ae-4b98-bf6f-50c9e7520ee7` | `/export ai-sessions/2026-12-01-1301-excalidraw-architecture-diagram-in-readme.txt` |
+
+**3. Tell me when they're done, and don't commit before then.** `/export` writes the text exactly as it was, so the `e8e92866` file will contain the API key you pasted. Several files will also contain your email and the recruiter's name. When you're done I'll:
+- remove the key, your email, the recruiter's name and your home path from every `.txt` file;
+- scan them again for anything left;
+- replace my Markdown versions with the `.txt` files and update `ai-sessions/README.md` to say they came from `/export`;
+- commit and push.
+
+Whatever happens with the files, revoke that API key: it is still unredacted in your local session history.
+
+## 👤 User
+
+can you do these for me
+
+## 🤖 Claude
+
+I can't type into your Claude Code prompt, but the CLI might be able to run `/export` non-interactively. Checking:
+
+**🔧 Bash** — Check claude CLI options for resume/export
+
+```
+claude --version 2>&1; claude --help 2>&1 | grep -iE 'resume|fork|print|export|session' | head -20
+```
+<details><summary>Result</summary>
+
+```
+2.1.333 (Claude Code)
+Claude Code - starts an interactive session by default, use -p/--print for
+  --agent <agent>                       Agent for the current session. Overrides
+                                        with --print the path to a file that
+  --bg, --background                    Start the session in the background and
+                                        return immediately. Prints the id that
+                                        --resume <session-id>, continues that
+                                        session in the background under the same
+                                        the session is already running
+  --cloud [description|session_id|url]  Create a cloud session with the given
+                                        one by session ID or claude.ai/code URL
+                                        --resume <id> to pick the session)
+  --effort <level>                      Effort level for the current session
+  --environment <environment_id>        Create a new cloud session that runs on
+  --fork-session                        When resuming, create a new session ID
+                                        with --resume or --continue)
+                                        --print and --output-format=stream-json)
+  --from-pr [value]                     Resume a session linked to a PR by
+                                        arrive (only works with --print and
+  --input-format <format>               Input format (only works with --print):
+      
+… [71 more characters]
+```
+</details>
+
+## 🤖 Claude
+
+Trying it on the smallest session first. `--fork-session` makes it resume a copy, so your original session isn't changed:
+
+**🔧 Bash** — Try non-interactive /export on one session
+
+```
+P=~/.claude/projects/-~-Code-case-studies-insider-smart-campaign-composer; ls $P/*.jsonl | wc -l; OUT=/private/tmp/claude-501/-~-Code-case-studies-insider-smart-campaign-composer/c5db8601-71ad-4b56-960c-440efc1eef52/scratchpad/exports; mkdir -p $OUT; timeout 120 claude -p --resume 29b3dde5-71cc-45ba-85d7-2f4930333e37 --fork-session "/export $OUT/probe.txt" 2>&1 | head -10; echo "exit=$?"; ls -la $OUT; ls -t $P/*.jsonl | head -2
+```
+<details><summary>Result</summary>
+
+```
+8
+(eval):1: command not found: timeout
+exit=0
+total 0
+drwxr-xr-x@ 2 hakan  wheel   64  1 Ara 16:54 .
+drwx------@ 8 hakan  wheel  256  1 Ara 16:54 ..
+~/.claude/projects/-~-Code-case-studies-insider-smart-campaign-composer/c5db8601-71ad-4b56-960c-440efc1eef52.jsonl
+~/.claude/projects/-~-Code-case-studies-insider-smart-campaign-composer/36cd6d8a-47ae-4b98-bf6f-50c9e7520ee7.jsonl
+```
+</details>
+
+**🔧 Bash** — Retry non-interactive /export without timeout
+
+```
+OUT=/private/tmp/claude-501/-~-Code-case-studies-insider-smart-campaign-composer/c5db8601-71ad-4b56-960c-440efc1eef52/scratchpad/exports; claude -p --resume 29b3dde5-71cc-45ba-85d7-2f4930333e37 --fork-session "/export $OUT/probe.txt" 2>&1 | head -10; echo "exit=${pipestatus[1]}"; ls -la $OUT; ls ~/.claude/projects/-~-Code-case-studies-insider-smart-campaign-composer/*.jsonl | wc -l
+```
+<details><summary>Result</summary>
+
+```
+/export isn't available in this environment.
+exit=0
+total 0
+drwxr-xr-x@ 2 hakan  wheel   64  1 Ara 16:54 .
+drwx------@ 8 hakan  wheel  256  1 Ara 16:54 ..
+       9
+```
+</details>
+
+## 🤖 Claude
+
+`/export` doesn't work in print mode ("/export isn't available in this environment"). The attempt left behind a forked session file, so I'm deleting it:
+
+**🔧 Bash** — Identify the forked session file
+
+```
+cd ~/.claude/projects/-~-Code-case-studies-insider-smart-campaign-composer && for f in *.jsonl; do case $f in 21543dda*|29b3dde5*|36cd6d8a*|417e3dfd*|54c49c9a*|993d29c6*|c5db8601*|e8e92866*) ;; *) echo "new: $f $(wc -l <$f) lines"; head -c 300 $f | grep -o '"content":"[^"]*' | head -2;; esac; done
+```
+<details><summary>Result</summary>
+
+```
+new: 6563607a-1e46-416c-8f0e-4d5879829c66.jsonl       65 lines
+Shell cwd was reset to ~/Code/case-studies/insider-smart-campaign-composer
+```
+</details>
+
+**🔧 Bash** — Confirm and delete the forked probe session
+
+```
+cd ~/.claude/projects/-~-Code-case-studies-insider-smart-campaign-composer && grep -c '29b3dde5\|/export' 6563607a-1e46-416c-8f0e-4d5879829c66.jsonl && rm 6563607a-1e46-416c-8f0e-4d5879829c66.jsonl && rm -rf 6563607a-1e46-416c-8f0e-4d5879829c66 && ls *.jsonl | wc -l
+```
+<details><summary>Result</summary>
+
+```
+42
+       8
+Shell cwd was reset to ~/Code/case-studies/insider-smart-campaign-composer
+```
+</details>
+
+**🔧 Bash** — Drive interactive /export via expect on one session
+
+```
+which expect; cat > /private/tmp/claude-501/-~-Code-case-studies-insider-smart-campaign-composer/c5db8601-71ad-4b56-960c-440efc1eef52/scratchpad/export_one.exp <<'EOF'
+# expect export_one.exp <session-id> <output-file>
+set id [lindex $argv 0]
+set out [lindex $argv 1]
+set timeout 60
+log_user 0
+spawn -noecho claude --resume $id --fork-session
+# Wait for the prompt to be ready.
+sleep 8
+send -- "/export $out"
+sleep 2
+send -- "\r"
+set ok 0
+for {set i 0} {$i < 30} {incr i} {
+  if {[file exists $out]} { set ok 1; break }
+  sleep 1
+}
+sleep 1
+send -- "/exit\r"
+sleep 2
+catch {close}
+catch {wait}
+if {$ok} { puts "exported $out" } else { puts "FAILED $id" ; exit 1 }
+EOF
+cd ~/Code/case-studies/insider-smart-campaign-composer && SP=/private/tmp/claude-501/-~-Code-case-studies-insider-smart-campaign-composer/c5db8601-71ad-4b56-960c-440efc1eef52/scratchpad && expect $SP/export_one.exp 29b3dde5-71cc-45ba-85d7-2f4930333e37 $SP/exports/probe.txt; ls -la $SP/exports; head -30 $SP/exports/probe.txt 2>/dev/null
+```
+<details><summary>Result</summary>
+
+```
+/usr/bin/expect
+exported /private/tmp/claude-501/-~-Code-case-studies-insider-smart-campaign-composer/c5db8601-71ad-4b56-960c-440efc1eef52/scratchpad/exports/probe.txt
+total 16
+drwxr-xr-x@ 3 hakan  wheel    96  1 Ara 16:54 .
+drwx------@ 9 hakan  wheel   288  1 Ara 16:54 ..
+-rw-r--r--@ 1 hakan  wheel  5308  1 Ara 16:54 probe.txt
+ ▐▛███▛█   Claude Code v2.1.333
+▝▜██████▀  Opus 5.5 · Claude Pro
+ ▝▝   ▝▝   ~/Code/case-studies/insider-smart-campaign-composer
+
+
+❯ Current dir structure vs domain, service, repository, handler separation?     
+
+  Searched for 1 pattern, listed 1 directory, ran 3 shell commands (ctrl+o to expand)
+
+⏺ Still mapping the layout: the api service follows the layering cleanly, but
+  the sender's HTTP handler talks to the store directly. I'm checking how far
+  that goes.
+
+  Searched for 1 pattern, ran 1 shell command (ctrl+o to expand)
+
+⏺ Short answer: the four layers are all there, but each is grouped by domain
+  concept rather than by layer. There's no services/ or repositories/ folder.
+  That's deliberate (DECISIONS.md #23). What keeps the layers apart is the
+  import direction, which depguard enforces, not the folder names.
+
+  How the classic layers map
+
+  Classic layer: Domain (entities, rules)
+  Here: One package per concept, holding the aggregate with unexported fields
+    and methods that enforce its rules
+  Example: api/campaign/campaign.go (Campaign.Approve), segmentation/rule,
+    sender/dispatch
+  ────────────────────────────────────────
+
+… [115 more characters]
+```
+</details>
+
+## 🤖 Claude
+
+That works: it's real `/export` output. Exporting all 8 sessions now, including this one up to this point:
+
+**🔧 Bash** — Export all sessions via interactive /export
+
+```
+SP=/private/tmp/claude-501/-~-Code-case-studies-insider-smart-campaign-composer/c5db8601-71ad-4b56-960c-440efc1eef52/scratchpad && P=~/.claude/projects/-~-Code-case-studies-insider-smart-campaign-composer && rm -f $SP/exports/probe.txt && while read id name; do expect $SP/export_one.exp $id $SP/exports/$name.txt; done <<'EOF'
+21543dda-1478-4754-99a8-d44c226cfe18 2026-11-30-1443-feature-lists-from-case-txt
+29b3dde5-71cc-45ba-85d7-2f4930333e37 2026-12-01-1149-domain-service-repository-handler-directory-structure
+e8e92866-2333-4c7c-a136-e852313cfdd5 2026-12-01-1156-llm-integration-test-scenarios
+417e3dfd-13e8-457d-8dd0-831bca65834a 2026-12-01-1217-impeccable-chart-polish
+993d29c6-1973-4cdc-b77b-05626250dec0 2026-12-01-1223-duzce-sms-indirim-kuponu
+54c49c9a-dd8f-479e-9ae1-3e1fcf83ce0a 2026-12-01-1225-failed-recipient-retry-in-campaign
+36cd6d8a-47ae-4b98-bf6f-50c9e7520ee7 2026-12-01-1301-excalidraw-architecture-diagram-in-readme
+c5db8601-71ad-4b56-960c-440efc1eef52 2026-12-01-1626-readme-setup-and-case-study-review
+EOF
+wc -c $SP/exports/*.txt; ls $P/*.jsonl | wc -l
+```
+<details><summary>Result</summary>
+
+```
+exported /private/tmp/claude-501/-~-Code-case-studies-insider-smart-campaign-composer/c5db8601-71ad-4b56-960c-440efc1eef52/scratchpad/exports/2026-11-30-1443-feature-lists-from-case-txt.txt
+exported /private/tmp/claude-501/-~-Code-case-studies-insider-smart-campaign-composer/c5db8601-71ad-4b56-960c-440efc1eef52/scratchpad/exports/2026-12-01-1149-domain-service-repository-handler-directory-structure.txt
+exported /private/tmp/claude-501/-~-Code-case-studies-insider-smart-campaign-composer/c5db8601-71ad-4b56-960c-440efc1eef52/scratchpad/exports/2026-12-01-1156-llm-integration-test-scenarios.txt
+exported /private/tmp/claude-501/-~-Code-case-studies-insider-smart-campaign-composer/c5db8601-71ad-4b56-960c-440efc1eef52/scratchpad/exports/2026-12-01-1217-impeccable-chart-polish.txt
+FAILED 993d29c6-1973-4cdc-b77b-05626250dec0
+exported /private/tmp/claude-501/-~-Code-case-studies-insider-smart-campaign-composer/c5db8601-71ad-4b56-960c-440efc1eef52/scratchpad/exports/2026-12-01-1225-failed-recipient-retry-in-campaign.txt
+exported /private/tmp/claude-501/-~-Code-case-studies-insider-smart-campaign-composer/c5db8601-71ad-4b56-960c-440efc1eef52/scratchpad/exports/2026-12-01-1301-excalidraw-architecture-diagram-in-readme.txt
+exported /private/tmp/claude-501/-~-Code-case-studies-insider-smart-campaign-composer/c5db8601-71ad-4b56-960c-440efc1eef52/scratchpad/exports/2026-12-01-1626-readme-setup-and-case-study-review.txt
+   
+… [1473 more characters]
+```
+</details>
+
+## 🤖 Claude
+
+Seven of eight worked, and no forked session files were left behind. Retrying the failed one with a longer wait, and checking why the first session's export is so small:
+
+**🔧 Bash** — Retry failed export and inspect first session export
+
+```
+SP=/private/tmp/claude-501/-~-Code-case-studies-insider-smart-campaign-composer/c5db8601-71ad-4b56-960c-440efc1eef52/scratchpad && sed -i '' 's/^sleep 8$/sleep 15/' $SP/export_one.exp && expect $SP/export_one.exp 993d29c6-1973-4cdc-b77b-05626250dec0 $SP/exports/2026-12-01-1223-duzce-sms-indirim-kuponu.txt; wc -c $SP/exports/2026-12-01-1223*.txt; sed -n 1,25p $SP/exports/2026-11-30-1443-feature-lists-from-case-txt.txt | cut -c1-150; grep -c '^❯' $SP/exports/*.txt
+```
+<details><summary>Result</summary>
+
+```
+FAILED 993d29c6-1973-4cdc-b77b-05626250dec0
+(eval):1: no matches found: /private/tmp/claude-501/-~-Code-case-studies-insider-smart-campaign-composer/c5db8601-71ad-4b56-960c-440efc1eef52/scratchpad/exports/2026-12-01-1223*.txt
+ ▐▛███▛█   Claude Code v2.1.333
+▝▜██████▀  Opus 5.5 · Claude Pro
+ ▝▝   ▝▝   ~/Code/case-studies/insider-smart-campaign-composer
+
+
+⏺ Next, breaker metrics: state, transitions, forced mode and shared-store
+  errors.
+
+  Ran 1 shell command (ctrl+o to expand)
+
+⏺ Next, delivery metrics. The domain reports through a small observer interface,
+  and the sender wiring implements it with Prometheus:
+
+  Ran 1 shell command (ctrl+o to expand)
+
+⏺ Next, segmentation: preview duration, rule-check failures, intake results and
+  ingest-key failures. The Kafka change touched intake, so first a look at the
+  current handlers:
+
+  Searched for 1 pattern, ran 2 shell commands (ctrl+o to expand)
+
+⏺ Now the api's own metrics (logins, live-dashboard connections, version
+  conflicts, LLM time to first token and retries), plus the mock provider's
+  injected faults:
+
+/private/tmp/claude-501/-~-Code-case-studies-insider-smart-campaign-composer/c5db8601-71ad-4b56-960c-440efc1eef52/scratchpad/exports/2026-11-30-1443-feature-lists-from-case-txt.txt:5
+/private/tmp/claude-501/-~-Code-case-studies-insider-smart-campaign-composer/c5db8601-71ad-4b56-960c-440efc1eef52/scratchpad/exports/2026-12-01-1149-domain-service-repository-handler-directory-structure.txt:1
+
+… [992 more characters]
+```
+</details>
+
+**🔧 Bash** — Capture TUI output for failing export
+
+```
+SP=/private/tmp/claude-501/-~-Code-case-studies-insider-smart-campaign-composer/c5db8601-71ad-4b56-960c-440efc1eef52/scratchpad && sed 's/^log_user 0$/log_user 1/' $SP/export_one.exp > $SP/export_dbg.exp && expect $SP/export_dbg.exp 993d29c6-1973-4cdc-b77b-05626250dec0 $SP/exports/dbg.txt 2>&1 | sed 's/\x1b\[[0-9;?]*[a-zA-Z]//g' | tr -s ' \r' | grep -v '^\s*$' | tail -30
+```
+<details><summary>Result</summary>
+
+```
+FAILED 993d29c6-1973-4cdc-b77b-05626250dec0
+```
+</details>
+
+**🔧 Bash** — Show what the resumed session screen displays
+
+```
+SP=/private/tmp/claude-501/-~-Code-case-studies-insider-smart-campaign-composer/c5db8601-71ad-4b56-960c-440efc1eef52/scratchpad && expect -c 'set timeout 20; log_user 0; spawn -noecho claude --resume 993d29c6-1973-4cdc-b77b-05626250dec0 --fork-session; sleep 12; expect *; puts $expect_out(buffer); send "\x03"; sleep 1; send "\x03"; catch {close}; catch {wait}' 2>&1 | perl -pe 's/\e\[[0-9;?]*[ -\/]*[@-~]//g; s/\e\][^\a]*\a//g' | tr -s ' ' | grep -v '^\s*$' | tail -25
+```
+<details><summary>Result</summary>
+
+```
+(Bash completed with no output)
+```
+</details>
+
+**🔧 Bash** — Log TUI output to file for failing session
+
+```
+SP=/private/tmp/claude-501/-~-Code-case-studies-insider-smart-campaign-composer/c5db8601-71ad-4b56-960c-440efc1eef52/scratchpad && rm -f $SP/tui.log && expect -c "set timeout 5; log_user 0; log_file -noappend $SP/tui.log; spawn -noecho claude --resume 993d29c6-1973-4cdc-b77b-05626250dec0 --fork-session; for {set i 0} {\$i < 12} {incr i} { expect timeout {} eof break }; send \"\x03\"; sleep 1; send \"\x03\"; sleep 1; catch {close}; catch {wait}" ; perl -pe 's/\e\[[0-9;?]*[ -\/]*[@-~]//g; s/\e\][^\a]*(\a|\e\\)//g; s/\r/\n/g' $SP/tui.log | tr -s ' ' | grep -v '^\s*$' | tail -25
+```
+<details><summary>Result</summary>
+
+```
+(Bash completed with no output)
+```
+</details>
+
+**🔧 Bash** — Inspect TUI log and session tail
+
+```
+SP=/private/tmp/claude-501/-~-Code-case-studies-insider-smart-campaign-composer/c5db8601-71ad-4b56-960c-440efc1eef52/scratchpad; ls -la $SP/tui.log; head -c 1500 $SP/tui.log | cat -v | head -30; tail -c 400 ~/.claude/projects/-~-Code-case-studies-insider-smart-campaign-composer/993d29c6-1973-4cdc-b77b-05626250dec0.jsonl | cut -c1-400
+```
+<details><summary>Result</summary>
+
+```
+-rwxr-xr-x@ 1 hakan  wheel  0  1 Ara 17:00 /private/tmp/claude-501/-~-Code-case-studies-insider-smart-campaign-composer/c5db8601-71ad-4b56-960c-440efc1eef52/scratchpad/tui.log
+:0,"cacheCreationEphemeral1hInputTokens":0,"webSearchRequests":0,"costUSD":0.0003139},"claude-opus-5-5":{"inputTokens":270,"outputTokens":105128,"thinkingTokens":35675,"cacheReadInputTokens":22796163,"cacheCreationInputTokens":252032,"cacheCreationEphemeral5mInputTokens":0,"cacheCreationEphemeral1hInputTokens":252032,"webSearchRequests":0,"costUSD":8.679128599999997}},"hasUnknownModelCost":false}
+```
+</details>
+
+**🔧 Bash** — Check running claude processes and resume error
+
+```
+ps -axo pid,lstart,command | grep -i 'claude' | grep -v grep | cut -c1-200 | head; cd ~/Code/case-studies/insider-smart-campaign-composer && (claude --resume 993d29c6-1973-4cdc-b77b-05626250dec0 --fork-session </dev/null 2>&1 | head -c 600) & sleep 1; wait
+```
+<details><summary>Result</summary>
+
+```
+69181 Sal  1 Ara 08:04:38 2026     /Applications/Claude.app/Contents/Helpers/chrome-native-host chrome-extension://fcoeoabgfenejglbffodgkkbkcdhcgfn/
+31026 Cum 20 Kas 22:42:20 2026     ~/.local/bin/claude --resume 801946cb-61ea-4a7e-ba30-7b34fa7abda5 --permission-mode auto --allowed-tools mcp__computer-use__request_access --allowed-tools
+31223 Cum 20 Kas 22:43:02 2026     claude
+31367 Cum 20 Kas 22:43:33 2026     claude
+70759 Pts 23 Kas 14:38:33 2026     claude
+72549 Pts 23 Kas 17:40:00 2026     claude
+84652 Sal 24 Kas 18:01:54 2026     claude
+76420 Sal  1 Ara 12:17:09 2026     claude
+Error: No deferred tool marker found in the resumed session. Either the session was not deferred, the marker is stale (tool already ran), or it exceeds the tail-scan window. Provide a prompt to continue the conversation.
+```
+</details>
+
+**🔧 Bash** — Find sensitive strings and wrapped context in exports
+
+```
+cd /private/tmp/claude-501/-~-Code-case-studies-insider-smart-campaign-composer/c5db8601-71ad-4b56-960c-440efc1eef52/scratchpad/exports && rm -f dbg.txt; grep -n -A1 'sk-ant' *.txt | cut -c1-200 | head -20; echo ---; grep -n -B1 -A1 'gmail\|[recruiter]\|~' *.txt | cut -c1-200 | head -20
+```
+<details><summary>Result (error)</summary>
+
+```
+Permission for this action was denied by the Claude Code auto mode classifier. Reason: [Unauthorized Access]. If you have other tasks that don't depend on this action, continue working on those. IMPORTANT: You *may* attempt to accomplish this action using other tools that might naturally be used to accomplish this goal, e.g. using head instead of cat. But you *should not* attempt to work around this denial in malicious ways, e.g. do not use your ability to run tests to execute non-test actions. You should only try to work around this restriction in reasonable ways that do not attempt to bypass the intent behind this denial. If you believe this capability is essential to complete the user's request, first try a safer method. Get as much of the rest of the task done as you can, then STOP and explain to the user what you were trying to do and why you need this permission. Let the user decide how to proceed. To allow this type of action in the future, the user can add a permission rule for Bash to their settings.
+```
+</details>
+
+**🔧 Bash** — Redact export files and report counts only
+
+```
+cat > /private/tmp/claude-501/-~-Code-case-studies-insider-smart-campaign-composer/c5db8601-71ad-4b56-960c-440efc1eef52/scratchpad/redact_exports.py <<'EOF'
+"""Redact /export text files in place without printing any secret. Prints counts only.
+
+Usage: python3 -I redact_exports.py <sessions-dir> <export-file>...
+"""
+import os, re, sys
+
+sessions, files = sys.argv[1], sys.argv[2:]
+HOME = os.path.expanduser("~")
+
+# Every full key that appears anywhere in the raw sessions.
+keys = set()
+for root, _, names in os.walk(sessions):
+    for n in names:
+        if n.endswith(".jsonl"):
+            keys |= set(re.findall(r"sk-ant-[A-Za-z0-9_\-]{20,}", open(os.path.join(root, n), errors="ignore").read()))
+
+WRAP = r"(?:\s*\n\s*)?"  # /export wraps long lines and indents the continuation
+def flexible(s: str) -> str:
+    return WRAP.join(re.escape(c) for c in s)
+
+rules = [(re.compile(flexible(k)), "sk-ant-<redacted>") for k in sorted(keys, key=len, reverse=True)]
+# Pieces of a key shown shortened (for example "sk-ant-<redacted>…").
+rules.append((re.compile(r"sk-ant-[A-Za-z0-9_\-]{4,}(?!<)"), "sk-ant-<redacted>"))
+rules.append((re.compile(r"(ANTHROPIC_API_KEY\s*[=:]\s*)[\"']?(?!<redacted>)[^\s\"'`]{6,}"), r"\1<redacted>"))
+rules.append((re.compile(flexible("<redacted-email>"), re.I), "<redacted-email>"))
+rules.append((re.compile(flexible("Mir" + "ay")), "[recruiter]"))
+rules.append((re.compile(re.escape(HOME)), "~"))
+
+for f in files:
+    s = open(f, encoding="utf-8").read()
+    total = 0
+    for rx, rep in rules:
+        s, n = rx.subn(rep, s)
+        total += n
+    open(f, "w", encoding="utf-8").write(s)
+    # Leftover check: any key fragment of 8+ characters.
+    left = sum(1 for k in keys for i in range(7, len(k) - 8, 4) if k[i:i + 8] in s.replace("\n", ""))
+    print(f"{os.path.basename(f)}: {total} replaced, {left} key fragments left")
+print(f"{len(keys)} distinct keys known")
+EOF
+SP=/private/tmp/claude-501/-~-Code-case-studies-insider-smart-campaign-composer/c5db8601-71ad-4b56-960c-440efc1eef52/scratchpad && python3 -I $SP/redact_exports.py ~/.claude/projects/-~-Code-case-studies-insider-smart-campaign-composer $SP/exports/*.txt; cd $SP/exports && echo "gmail:$(grep -ci 'gmail' *.txt | awk -F: '{s+=$2}END{print s}') name:$(grep -c 'Mir''ay' *.txt | awk -F: '{s+=$2}END{print s}') home:$(grep -c '~' *.txt | awk -F: '{s+=$2}END{print s}') skant-unredacted:$(grep -o 'sk-ant-[^<]' *.txt | wc -l)"
+```
+<details><summary>Result</summary>
+
+```
+2026-11-30-1443-feature-lists-from-case-txt.txt: 0 replaced, 0 key fragments left
+2026-12-01-1149-domain-service-repository-handler-directory-structure.txt: 0 replaced, 0 key fragments left
+2026-12-01-1156-llm-integration-test-scenarios.txt: 5 replaced, 0 key fragments left
+2026-12-01-1217-impeccable-chart-polish.txt: 2 replaced, 0 key fragments left
+2026-12-01-1225-failed-recipient-retry-in-campaign.txt: 0 replaced, 0 key fragments left
+2026-12-01-1301-excalidraw-architecture-diagram-in-readme.txt: 2 replaced, 0 key fragments left
+2026-12-01-1626-readme-setup-and-case-study-review.txt: 7 replaced, 0 key fragments left
+4 distinct keys known
+gmail:2 name:0 home:0 skant-unredacted:       1
+Shell cwd was reset to ~/Code/case-studies/insider-smart-campaign-composer
+```
+</details>
+
+## 🤖 Claude
+
+Two "gmail" hits and one `sk-ant-` hit remain. Showing them masked:
+
+**🔧 Bash** — Show remaining hits with values masked
+
+```
+cd /private/tmp/claude-501/-~-Code-case-studies-insider-smart-campaign-composer/c5db8601-71ad-4b56-960c-440efc1eef52/scratchpad/exports && grep -n -i 'gmail' *.txt | sed -E 's/[A-Za-z0-9._%+-]+@gmail/<X>@gmail/g' | cut -c1-200; grep -n -o '.\{0,60\}sk-ant-[^<].\{0,3\}' *.txt | sed -E 's/sk-ant-(.).*/sk-ant-\1…/' | cut -c1-200
+```
+<details><summary>Result</summary>
+
+```
+2026-12-01-1626-readme-setup-and-case-study-review.txt:1537:      2495      (re.compile(r"(?i)ahmethakan\<X>@gmail\.com"), "<redac
+2026-12-01-1626-readme-setup-and-case-study-review.txt:1656:           +E '[a-z0-9._-]<X>@gmail\.com' ai-sessions; echo scan-done      
+2026-12-01-1626-readme-setup-and-case-study-review.txt:1533:      2493      (re.compile(r"sk-ant-[…
+Shell cwd was reset to ~/Code/case-studies/insider-smart-campaign-composer
+```
+</details>
+
+## 🤖 Claude
+
+What's left is harmless: a grep pattern and the regex source of my own redaction script. One exception: that source spells out your email with escaped dots, so I'm adding a rule for that form too:
+
+**🔧 Bash** — Add escaped-email rule and re-run redaction
+
+```
+SP=/private/tmp/claude-501/-~-Code-case-studies-insider-smart-campaign-composer/c5db8601-71ad-4b56-960c-440efc1eef52/scratchpad && python3 - $SP/redact_exports.py <<'EOF'
+import sys
+p=sys.argv[1]; s=open(p).read()
+old='rules.append((re.compile(flexible("<redacted-email>"), re.I), "<redacted-email>"))'
+new='rules.append((re.compile(r"ahmethakan(\\\\?\\.)besel@gmail\\\\?\\.com", re.I), "<redacted-email>"))\n' + old
+assert s.count(old)==1; open(p,'w').write(s.replace(old,new))
+EOF
+grep -n 'redacted-email' $SP/redact_exports.py; python3 -I $SP/redact_exports.py ~/.claude/projects/-~-Code-case-studies-insider-smart-campaign-composer $SP/exports/*.txt | tail -2; grep -ci 'ahmethakan.\{0,2\}besel' $SP/exports/*.txt | awk -F: '{s+=$2}END{print "email left:", s}'
+```
+<details><summary>Result</summary>
+
+```
+25:rules.append((re.compile(r"ahmethakan(\\?\.)besel@gmail\\?\.com", re.I), "<redacted-email>"))
+26:rules.append((re.compile(flexible("<redacted-email>"), re.I), "<redacted-email>"))
+2026-12-01-1626-readme-setup-and-case-study-review.txt: 1 replaced, 0 key fragments left
+4 distinct keys known
+email left: 7
+```
+</details>
+
+**🔧 Bash** — Distinguish email from GitHub handle
+
+```
+cd /private/tmp/claude-501/-~-Code-case-studies-insider-smart-campaign-composer/c5db8601-71ad-4b56-960c-440efc1eef52/scratchpad/exports && echo "with dot: $(cat *.txt | grep -ciE 'ahmethakan\\?\.besel')"; echo "github handle: $(cat *.txt | grep -ci 'ahmethakanbesel')"
+```
+<details><summary>Result</summary>
+
+```
+with dot: 0
+github handle: 7
+Shell cwd was reset to ~/Code/case-studies/insider-smart-campaign-composer
 ```
 </details>

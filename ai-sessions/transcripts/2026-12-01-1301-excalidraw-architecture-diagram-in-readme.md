@@ -860,7 +860,7 @@ internal/api/pgstore/migrations/00002_core.sql
 **🔧 Bash** — Check README links, scan for secrets and personal data
 
 ```
-for f in $(grep -oE '\]\(([^)#]+)' README.md | sed 's/](//' | grep -v '^http'); do [ -e "$f" ] || echo "missing: $f"; done; git grep -nE 'sk-ant-[A-Za-z0-9]|ANTHROPIC_API_KEY=[^ $]+' -- ':!vendor' | head; git grep -n "ahmethakan.besel@\|hakan@" -- ':!vendor' | head -3; du -sh prototypes .impeccable
+for f in $(grep -oE '\]\(([^)#]+)' README.md | sed 's/](//' | grep -v '^http'); do [ -e "$f" ] || echo "missing: $f"; done; git grep -nE 'sk-ant-[A-Za-z0-9]|ANTHROPIC_API_KEY=[^ $]+' -- ':!vendor' | head; git grep -n "<redacted-email>@\|hakan@" -- ':!vendor' | head -3; du -sh prototypes .impeccable
 ```
 <details><summary>Result</summary>
 
