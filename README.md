@@ -11,10 +11,12 @@ edits and approves. Messages go through a queue to a mock provider, and delivery
 ## Quick start
 
 Requirements: Docker with Compose v2. No API key is needed; a mock LLM and a mock provider are included.
+The stack publishes ports 8080 (web), 8081 (api), 5432 (Postgres), 8123 and 9000 (ClickHouse) on
+127.0.0.1, so they must be free.
 
 ```sh
-cp .env.example .env        # optional: set ANTHROPIC_API_KEY and clear ANTHROPIC_BASE_URL to use the real Claude
-docker compose up
+cp .env.example .env        # optional, see "Using the real Claude API" below
+docker compose up           # or `make up` to build and start in the background and wait until healthy
 ```
 
 Open <http://localhost:8080> and sign in. Demo accounts (all data is synthetic):
@@ -29,13 +31,30 @@ The seed creates two brands (`acme-moda`, `beta-market`) with 5,000 customers ea
 the simulator keeps adding activity and a few opt-outs. Seeded quiet hours are 22:00–09:00 (Istanbul),
 so at night messages wait on the dashboard until morning; change them under Settings.
 
+**Using the real Claude API.** In `.env`, set `ANTHROPIC_API_KEY=…` and add an empty
+`ANTHROPIC_BASE_URL=` line (it defaults to the mock LLM; an empty value means the real API), then
+restart the stack.
+
+### Tests and checks
+
+These run on the host, so besides Docker they need Go 1.27, Bun 1.4, and `curl` and `python3` for the
+smoke test. Install the frontend dependencies once; without them the frontend part of `make test`
+fails with `vitest: command not found`:
+
+```sh
+(cd web && bun install --frozen-lockfile)
+```
+
 ```sh
 make test       # unit and integration tests (Docker required for integration tests)
-make lint       # golangci-lint, config docs check, frontend typecheck and i18n catalogs
+make lint       # golangci-lint (installed into ./bin on first run), config docs check, frontend typecheck and i18n catalogs
 make smoke      # brief → sent messages against the running stack (scripts/smoke.sh)
-make e2e        # the same in a browser (Playwright)
+make e2e        # the same in a browser (Playwright; downloads Chromium on first run)
 make eval       # evaluation set against the real Claude API (needs ANTHROPIC_API_KEY)
 ```
+
+`make smoke` turns off quiet hours for `acme-moda` so it doesn't depend on the time of day; set them
+again under Settings if you want to demo them afterwards.
 
 ## Demo walkthrough
 
