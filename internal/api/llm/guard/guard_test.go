@@ -12,9 +12,9 @@ import (
 )
 
 type flaky struct {
+	calls int
 	err   error
 	resp  composer.Response
-	calls int
 }
 
 func (f *flaky) Generate(context.Context, composer.Request) (composer.Response, error) {
@@ -33,24 +33,24 @@ func newGuard(next composer.LLM) *guard.Guard {
 	return guard.New(next, set)
 }
 
-func TestOpensOnProviderFailures(t *testing.T) {
-	down := &flaky{err: errors.New("503 from provider")}
-	g := newGuard(down)
+func TestOpensAfterProviderFailures(t *testing.T) {
+	llm := &flaky{err: errors.New("connection refused")}
+	g := newGuard(llm)
 	for range 3 {
 		_, _ = g.Generate(context.Background(), composer.Request{})
 	}
 	_, err := g.Generate(context.Background(), composer.Request{})
-	if !errors.Is(err, composer.ErrUnavailable) || down.calls != 3 {
-		t.Errorf("after 3 failures: err = %v, provider called %d times; want ErrUnavailable without a call", err, down.calls)
+	if !errors.Is(err, composer.ErrUnavailable) || llm.calls != 3 {
+		t.Errorf("err = %v after %d calls; want ErrUnavailable without calling the provider again", err, llm.calls)
 	}
 }
 
 func TestRefusalsDontCount(t *testing.T) {
-	refusing := &flaky{resp: composer.Response{StopReason: composer.StopRefusal}}
-	g := newGuard(refusing)
+	llm := &flaky{resp: composer.Response{StopReason: composer.StopRefusal}}
+	g := newGuard(llm)
 	for range 5 {
 		if _, err := g.Generate(context.Background(), composer.Request{}); err != nil {
-			t.Fatalf("a refusal opened the breaker: %v", err)
+			t.Fatalf("err = %v; a refusal is an answer, not a provider failure", err)
 		}
 	}
 }
