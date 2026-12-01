@@ -100,7 +100,7 @@ and approved, and each campaign is a one-off send. The most important difference
 
 | Topic | Dittofeed | Ours | What we can learn / risk |
 |---|---|---|---|
-| Model | A `Workspace` table with `type` (Root, Parent, Child), `parentWorkspaceId`, `externalId`, `status` (Active, Paused, Tombstoned) [S16] | Single tenant (not stated in the specs) | Insider is a multi-tenant SaaS product, so reviewers will ask. See R5 |
+| Model | A `Workspace` table with `type` (Root, Parent, Child), `parentWorkspaceId`, `externalId`, `status` (Active, Paused, Tombstoned) [S16] | Single tenant (not stated in the specs) | Campaign platforms are multi-tenant SaaS products. See R5 |
 | Postgres isolation | `workspaceId` on every resource table, with foreign keys (`ON DELETE CASCADE`) and unique keys that include it (for example `(workspaceId, name)` on Segment). Every query filters by workspace in code. No row-level security found [S16] | — | A tenant id as the leading column of each unique key is the minimum. Postgres row-level security would be stronger than what they do |
 | ClickHouse isolation | Shared tables; `workspace_id` first in ORDER BY and in PARTITION BY on large tables; no row policies found [S11] | — | A tenant id as the leading sort key keeps each tenant's scans small. Roaring bitmaps per tenant would be unchanged |
 | Auth | Modes: anonymous, single-tenant (shared password), multi-tenant (OIDC; **closed-source edition only**). Roles: Admin, WorkspaceManager, Author, Viewer [S16][S34][S35] | Email and password sessions; permission-based RBAC; channel permissions per user | Our RBAC is finer than their four roles (channel permissions, `contact.unmask`) |
@@ -182,7 +182,7 @@ Ordered by priority. Effort: S is at most half a day, M is 1–2 days, L is more
      - optionally Postgres row-level security;
      - rate-limiter buckets per tenant × channel;
      - provider credentials per tenant.
-   - **Why.** Insider is multi-tenant, so reviewers will ask. Dittofeed shows the usual shape
+   - **Why.** Campaign platforms are multi-tenant. Dittofeed shows the usual shape
      (`workspace_id` on every table, first in every sort key) and its weak point (isolation enforced
      only in application code) [S11][S16].
 

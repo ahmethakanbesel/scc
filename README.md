@@ -5,8 +5,8 @@ a schedule and A/B variants, and writes SMS and email content in every language.
 edits and approves. Messages go through a queue to a mock provider, and delivery is tracked live.
 
 > **Status:** the main flow works end to end (brief → plan → streamed content → approval → sending →
-> live dashboard), with the reliability and tenancy features in DECISIONS.md. What is still missing is
-> listed under [Not done yet](#not-done-yet).
+> live dashboard), with the reliability and tenancy features in DECISIONS.md. What could be better is
+> listed under [Room for improvement](#room-for-improvement).
 
 ## Quick start
 
@@ -48,27 +48,42 @@ make eval       # evaluation set against the real Claude API (needs ANTHROPIC_AP
 5. Watch the live dashboard: retries, 429 handling, quiet hours, the circuit breaker, variant comparison.
 6. Pause and resume; retry or export failed recipients.
 
-## Not done yet
+## Room for improvement
 
-- **Outbox for unsubscribe:** the unsubscribe page calls the sender directly, so it asks the person to
-  try again while the sender is down. Launch already goes through an outbox (DECISIONS.md, 39).
-- **Prometheus and Grafana** aren't in Compose; every service exposes `/metrics`
-  (docs/observability.md).
+- **Audiences are not persisted.** Every campaign builds its segment from its own brief, and the rule
+  is stored only as part of that campaign. There is no audience library to save, name, reuse or
+  refresh a segment across campaigns.
+- **Customer data is not visible on the dashboard.** The dashboard shows counts by status, channel,
+  language and variant, and failed recipients by customer id. You can't browse customers, their events
+  or consent, or see who received which message.
+- **The email editor is very simple.** It offers bold, italic, underline and lists on one body.
+  There are no templates, images, buttons, layout blocks or a preview of how the email looks in mail
+  clients.
 
 ## Architecture
 
-```
-browser ─► web (Caddy + Vue) ─► api ─┬─► segmentation ─► ClickHouse (customers, events, consent)
-                                     ├─► sender ─► mockprovider ─► callbacks ─► sender
-                                     └─► Claude API / mockllm
-api ─► Postgres (api)      sender ─► Postgres (sender, River jobs)      Valkey: rate limit, live updates, cache
-```
+![System architecture](docs/architecture.svg)
+
+The source is [docs/architecture.excalidraw](docs/architecture.excalidraw); open it at
+<https://excalidraw.com> to edit.
 
 - **api:** sign-in, RBAC, campaigns, plan extraction and content generation, approval, live updates.
 - **sender:** scheduling, freezing the segment, fan-out, delivery with rate limiting, retries, circuit
   breakers and quiet hours, delivery tracking.
 - **segmentation:** customer data, event and consent intake, rule checking, reach preview, frozen
   segments.
+
+**Horizontal scaling.** The stacked boxes are stateless: api, sender and segmentation can each run as
+several replicas (Compose runs one of each). Coordination lives in the shared stores, not in process
+memory:
+- Sender workers take River jobs from Postgres with `SKIP LOCKED`; one feeder per channel holds an
+  advisory lock (DECISIONS.md, 14 and 36).
+- The 100 messages/second limit and circuit breaker state are shared through Valkey (16, 18).
+- Live updates reach every api replica through Valkey pub/sub; sessions are in Postgres (19, 21).
+- Event intake goes through Kafka, so segmentation replicas don't buffer events (37).
+
+To run more api replicas, put a load balancer in front of them (for example several upstreams in
+Caddy's `reverse_proxy`).
 
 Details: [docs/architecture.md](docs/architecture.md). Reasons for every choice:
 [DECISIONS.md](DECISIONS.md).
@@ -79,7 +94,7 @@ Details: [docs/architecture.md](docs/architecture.md). Reasons for every choice:
 |---|---|
 | Backend | Go 1.27, `net/http`, oapi-codegen (strict server), pgx, clickhouse-go, River, goose |
 | LLM | Claude Sonnet 5.5 (`anthropic-sdk-go/v2`), behind our own provider interface |
-| Data | PostgreSQL 18, ClickHouse 26.8, Valkey 9.2 |
+| Data | PostgreSQL 18, ClickHouse 26.8, Kafka 4.4, Valkey 9.2 |
 | Frontend | Vue 3, TypeScript, Vite, Nuxt UI 4, TanStack Vue Query, Pinia, ECharts, Bun |
 | Delivery | Distroless images, Caddy, GitHub Actions, golangci-lint, lefthook, commitlint |
 

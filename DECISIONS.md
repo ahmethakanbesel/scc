@@ -572,7 +572,7 @@ future work. Deliveries are processed round robin across tenants (36).
   security. They hold access metadata only, every query on them names the tenant or user explicitly,
   and the schema test lists them by name.
 
-**Why.** Insider One is a multi-tenant product, and retrofitting a tenant into every table, key and query
+**Why.** A campaign platform like this one serves many brands, and retrofitting a tenant into every table, key and query
 later costs far more than adding it now. Row-level security turns "every query must remember the filter"
 into a database guarantee.
 

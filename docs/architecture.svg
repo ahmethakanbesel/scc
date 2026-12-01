@@ -1,0 +1,88 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="6 -4 1244 942" width="1244" height="942" font-family="'Comic Sans MS', 'Segoe Print', 'Chalkboard SE', 'Marker Felt', cursive">
+<rect x="6" y="-4" width="1244" height="942" fill="#ffffff"/>
+<text font-size="28" fill="#1e1e1e" text-anchor="start" dominant-baseline="central"><tspan x="30.0" y="37.5">Smart Campaign Composer: system architecture</tspan></text>
+<ellipse cx="100.0" cy="370.0" rx="70.0" ry="40.0" stroke="#1e1e1e" stroke-width="2" fill="#ffffff"/>
+<text font-size="16" fill="#1e1e1e" text-anchor="middle" dominant-baseline="central"><tspan x="100.0" y="370.0">Browser</tspan></text>
+<rect x="230" y="320" width="190" height="100" rx="12" stroke="#1e1e1e" stroke-width="2" fill="#ffffff"/>
+<text font-size="16" fill="#1e1e1e" text-anchor="middle" dominant-baseline="central"><tspan x="325.0" y="350.0">web</tspan><tspan x="325.0" y="370.0">Caddy + Vue</tspan><tspan x="325.0" y="390.0">proxies /api</tspan></text>
+<rect x="510" y="280" width="220" height="130" rx="12" stroke="#1971c2" stroke-width="2" fill="#d0ebff"/>
+<rect x="500" y="290" width="220" height="130" rx="12" stroke="#1971c2" stroke-width="2" fill="#d0ebff"/>
+<rect x="490" y="300" width="220" height="130" rx="12" stroke="#1971c2" stroke-width="2" fill="#d0ebff"/>
+<text font-size="16" fill="#1e1e1e" text-anchor="middle" dominant-baseline="central"><tspan x="600.0" y="335.0">api</tspan><tspan x="600.0" y="355.0">sign-in, RBAC, campaigns,</tspan><tspan x="600.0" y="375.0">plan + content (LLM),</tspan><tspan x="600.0" y="395.0">approval, live updates (SSE)</tspan></text>
+<text font-size="18" fill="#1971c2" text-anchor="start" dominant-baseline="central"><tspan x="736.0" y="285.2">× N</tspan></text>
+<rect x="960" y="280" width="230" height="130" rx="12" stroke="#1971c2" stroke-width="2" fill="#d0ebff"/>
+<rect x="950" y="290" width="230" height="130" rx="12" stroke="#1971c2" stroke-width="2" fill="#d0ebff"/>
+<rect x="940" y="300" width="230" height="130" rx="12" stroke="#1971c2" stroke-width="2" fill="#d0ebff"/>
+<text font-size="16" fill="#1e1e1e" text-anchor="middle" dominant-baseline="central"><tspan x="1055.0" y="335.0">sender</tspan><tspan x="1055.0" y="355.0">freeze, fan-out, feeder,</tspan><tspan x="1055.0" y="375.0">delivery workers, retries,</tspan><tspan x="1055.0" y="395.0">breakers, quiet hours</tspan></text>
+<text font-size="18" fill="#1971c2" text-anchor="start" dominant-baseline="central"><tspan x="1196.0" y="285.2">× N</tspan></text>
+<rect x="720" y="550" width="230" height="120" rx="12" stroke="#1971c2" stroke-width="2" fill="#d0ebff"/>
+<rect x="710" y="560" width="230" height="120" rx="12" stroke="#1971c2" stroke-width="2" fill="#d0ebff"/>
+<rect x="700" y="570" width="230" height="120" rx="12" stroke="#1971c2" stroke-width="2" fill="#d0ebff"/>
+<text font-size="16" fill="#1e1e1e" text-anchor="middle" dominant-baseline="central"><tspan x="815.0" y="600.0">segmentation</tspan><tspan x="815.0" y="620.0">catalog, rule checks,</tspan><tspan x="815.0" y="640.0">reach preview, snapshots,</tspan><tspan x="815.0" y="660.0">event + consent intake</tspan></text>
+<text font-size="18" fill="#1971c2" text-anchor="start" dominant-baseline="central"><tspan x="956.0" y="555.2">× N</tspan></text>
+<rect x="490" y="80" width="220" height="80" rx="12" stroke="#868e96" stroke-width="2" fill="#f1f3f5" stroke-dasharray="8 6"/>
+<text font-size="16" fill="#1e1e1e" text-anchor="middle" dominant-baseline="central"><tspan x="600.0" y="110.0">Claude API</tspan><tspan x="600.0" y="130.0">(or mockllm)</tspan></text>
+<rect x="940" y="80" width="230" height="80" rx="12" stroke="#868e96" stroke-width="2" fill="#f1f3f5" stroke-dasharray="8 6"/>
+<text font-size="16" fill="#1e1e1e" text-anchor="middle" dominant-baseline="central"><tspan x="1055.0" y="110.0">SMS / email provider</tspan><tspan x="1055.0" y="130.0">(mockprovider)</tspan></text>
+<rect x="420" y="600" width="180" height="70" rx="12" stroke="#868e96" stroke-width="2" fill="#f1f3f5" stroke-dasharray="8 6"/>
+<text font-size="16" fill="#1e1e1e" text-anchor="middle" dominant-baseline="central"><tspan x="510.0" y="625.0">simulator</tspan><tspan x="510.0" y="645.0">events, opt-outs</tspan></text>
+<rect x="230" y="110" width="190" height="90" rx="12" stroke="#2f9e44" stroke-width="2" fill="#d3f9d8"/>
+<text font-size="15" fill="#1e1e1e" text-anchor="middle" dominant-baseline="central"><tspan x="325.0" y="136.2">Postgres · db api</tspan><tspan x="325.0" y="155.0">campaigns, users,</tspan><tspan x="325.0" y="173.8">audit, outbox (River)</tspan></text>
+<rect x="1010" y="590" width="200" height="90" rx="12" stroke="#2f9e44" stroke-width="2" fill="#d3f9d8"/>
+<text font-size="15" fill="#1e1e1e" text-anchor="middle" dominant-baseline="central"><tspan x="1110.0" y="616.2">Postgres · db sender</tspan><tspan x="1110.0" y="635.0">messages, attempts,</tspan><tspan x="1110.0" y="653.8">stats, River jobs</tspan></text>
+<rect x="745" y="160" width="170" height="90" rx="12" stroke="#e8590c" stroke-width="2" fill="#ffe8cc"/>
+<text font-size="15" fill="#1e1e1e" text-anchor="middle" dominant-baseline="central"><tspan x="830.0" y="186.2">Valkey</tspan><tspan x="830.0" y="205.0">rate limit, breakers,</tspan><tspan x="830.0" y="223.8">pub/sub, cache</tspan></text>
+<rect x="640" y="800" width="150" height="80" rx="12" stroke="#2f9e44" stroke-width="2" fill="#d3f9d8"/>
+<text font-size="15" fill="#1e1e1e" text-anchor="middle" dominant-baseline="central"><tspan x="715.0" y="821.2">Kafka</tspan><tspan x="715.0" y="840.0">scc.events</tspan><tspan x="715.0" y="858.8">scc.consent</tspan></text>
+<rect x="870" y="800" width="200" height="80" rx="12" stroke="#2f9e44" stroke-width="2" fill="#d3f9d8"/>
+<text font-size="15" fill="#1e1e1e" text-anchor="middle" dominant-baseline="central"><tspan x="970.0" y="821.2">ClickHouse</tspan><tspan x="970.0" y="840.0">customers, events,</tspan><tspan x="970.0" y="858.8">consent, snapshots</tspan></text>
+<line x1="176.0" y1="370.0" x2="224.0" y2="370.0" stroke="#1e1e1e" stroke-width="2" stroke-linecap="round"/>
+<polyline points="211.4,376.1 224.0,370.0 211.4,363.9" fill="none" stroke="#1e1e1e" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
+<line x1="426.0" y1="370.1" x2="484.0" y2="371.4" stroke="#1e1e1e" stroke-width="2" stroke-linecap="round"/>
+<polyline points="471.3,377.2 484.0,371.4 471.5,365.0" fill="none" stroke="#1e1e1e" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
+<line x1="485.6" y1="315.4" x2="367.4" y2="204.1" stroke="#1e1e1e" stroke-width="2" stroke-linecap="round"/>
+<polyline points="380.7,208.3 367.4,204.1 372.4,217.2" fill="none" stroke="#1e1e1e" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
+<line x1="600.0" y1="294.0" x2="600.0" y2="166.0" stroke="#1e1e1e" stroke-width="2" stroke-linecap="round"/>
+<polyline points="606.1,178.6 600.0,166.0 593.9,178.6" fill="none" stroke="#1e1e1e" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
+<line x1="716.0" y1="371.5" x2="934.0" y2="371.5" stroke="#1e1e1e" stroke-width="2" stroke-linecap="round"/>
+<polyline points="921.4,377.6 934.0,371.5 921.4,365.4" fill="none" stroke="#1e1e1e" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
+<line x1="658.5" y1="434.8" x2="754.0" y2="565.2" stroke="#1e1e1e" stroke-width="2" stroke-linecap="round"/>
+<polyline points="741.6,558.6 754.0,565.2 751.4,551.4" fill="none" stroke="#1e1e1e" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
+<line x1="971.2" y1="435.0" x2="887.3" y2="565.0" stroke="#1e1e1e" stroke-width="2" stroke-linecap="round"/>
+<polyline points="889.0,551.1 887.3,565.0 899.2,557.7" fill="none" stroke="#1e1e1e" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
+<line x1="1009.0" y1="294.0" x2="1009.0" y2="166.0" stroke="#1e1e1e" stroke-width="2" stroke-linecap="round"/>
+<polyline points="1015.1,178.6 1009.0,166.0 1002.9,178.6" fill="none" stroke="#1e1e1e" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
+<line x1="1101.0" y1="166.0" x2="1101.0" y2="294.0" stroke="#1e1e1e" stroke-width="2" stroke-linecap="round" stroke-dasharray="8 6"/>
+<polyline points="1094.9,281.4 1101.0,294.0 1107.1,281.4" fill="none" stroke="#1e1e1e" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
+<line x1="1090.3" y1="436.0" x2="1109.2" y2="584.0" stroke="#1e1e1e" stroke-width="2" stroke-linecap="round"/>
+<polyline points="1101.6,572.3 1109.2,584.0 1113.7,570.8" fill="none" stroke="#1e1e1e" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
+<line x1="606.0" y1="634.7" x2="694.0" y2="630.3" stroke="#1e1e1e" stroke-width="2" stroke-linecap="round"/>
+<polyline points="681.7,637.0 694.0,630.3 681.1,624.8" fill="none" stroke="#1e1e1e" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
+<line x1="745.1" y1="695.9" x2="730.9" y2="794.1" stroke="#1e1e1e" stroke-width="2" stroke-linecap="round"/>
+<polyline points="726.7,780.7 730.9,794.1 738.7,782.5" fill="none" stroke="#1e1e1e" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
+<line x1="796.0" y1="840.0" x2="864.0" y2="840.0" stroke="#1e1e1e" stroke-width="2" stroke-linecap="round"/>
+<polyline points="851.4,846.1 864.0,840.0 851.4,833.9" fill="none" stroke="#1e1e1e" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
+<line x1="875.6" y1="695.1" x2="936.9" y2="794.9" stroke="#1e1e1e" stroke-width="2" stroke-linecap="round"/>
+<polyline points="925.1,787.3 936.9,794.9 935.5,781.0" fill="none" stroke="#1e1e1e" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
+<line x1="691.3" y1="295.0" x2="741.7" y2="219.0" stroke="#e8590c" stroke-width="2" stroke-linecap="round" stroke-dasharray="8 6"/>
+<polyline points="739.8,232.9 741.7,219.0 729.6,226.1" fill="none" stroke="#e8590c" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
+<line x1="826.6" y1="564.0" x2="829.9" y2="256.0" stroke="#e8590c" stroke-width="2" stroke-linecap="round" stroke-dasharray="8 6"/>
+<polyline points="835.9,268.7 829.9,256.0 823.7,268.5" fill="none" stroke="#e8590c" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
+<line x1="955.7" y1="294.6" x2="917.7" y2="219.4" stroke="#e8590c" stroke-width="2" stroke-linecap="round" stroke-dasharray="8 6"/>
+<polyline points="928.8,227.9 917.7,219.4 917.9,233.4" fill="none" stroke="#e8590c" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
+<text font-size="13" fill="#868e96" text-anchor="start" dominant-baseline="central"><tspan x="182.0" y="353.1">HTTPS</tspan></text>
+<text font-size="13" fill="#868e96" text-anchor="start" dominant-baseline="central"><tspan x="428.0" y="353.1">/api</tspan></text>
+<text font-size="13" fill="#868e96" text-anchor="start" dominant-baseline="central"><tspan x="765.0" y="354.1">dispatches</tspan></text>
+<text font-size="13" fill="#868e96" text-anchor="start" dominant-baseline="central"><tspan x="960.0" y="233.1">send</tspan></text>
+<text font-size="13" fill="#868e96" text-anchor="start" dominant-baseline="central"><tspan x="1110.0" y="233.1">callbacks</tspan></text>
+<text font-size="13" fill="#868e96" text-anchor="start" dominant-baseline="central"><tspan x="610.0" y="615.1">events</tspan></text>
+<text font-size="13" fill="#868e96" text-anchor="start" dominant-baseline="central"><tspan x="622.0" y="488.1">preview,</tspan><tspan x="622.0" y="504.4">rule check</tspan></text>
+<text font-size="13" fill="#868e96" text-anchor="start" dominant-baseline="central"><tspan x="948.0" y="486.1">freeze,</tspan><tspan x="948.0" y="502.4">member pages</tspan></text>
+<text font-size="13" fill="#868e96" text-anchor="start" dominant-baseline="central"><tspan x="800.0" y="804.1">Kafka</tspan><tspan x="800.0" y="820.4">engine</tspan></text>
+<rect x="46" y="714" width="60" height="40" rx="10" stroke="#1971c2" stroke-width="2" fill="#d0ebff"/>
+<rect x="38" y="722" width="60" height="40" rx="10" stroke="#1971c2" stroke-width="2" fill="#d0ebff"/>
+<rect x="30" y="730" width="60" height="40" rx="10" stroke="#1971c2" stroke-width="2" fill="#d0ebff"/>
+<text font-size="15" fill="#1e1e1e" text-anchor="start" dominant-baseline="central"><tspan x="125.0" y="717.4">Stateless service: run N replicas.</tspan><tspan x="125.0" y="736.1">Coordination lives in the shared stores:</tspan><tspan x="125.0" y="754.9">· River jobs in Postgres (SKIP LOCKED)</tspan><tspan x="125.0" y="773.6">· one feeder per channel (advisory lock)</tspan><tspan x="125.0" y="792.4">· 100/s rate limit + breaker state in Valkey</tspan><tspan x="125.0" y="811.1">· SSE fan-in through Valkey pub/sub</tspan></text>
+<rect x="30" y="880" width="60" height="34" rx="8" stroke="#868e96" stroke-width="2" fill="#f1f3f5" stroke-dasharray="8 6"/>
+<text font-size="15" fill="#1e1e1e" text-anchor="start" dominant-baseline="central"><tspan x="125.0" y="896.4">external or mocked</tspan></text>
+</svg>
