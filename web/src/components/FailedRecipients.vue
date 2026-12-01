@@ -4,13 +4,15 @@ import { useI18n } from 'vue-i18n'
 import type { Message } from '../api/client'
 import StatusBadge from './StatusBadge.vue'
 
-// The sender queues failed (rejected) and dead (unknown outcome) messages again. Undelivered ones were
-// accepted by the provider and reported lost later; they are listed but can't be retried.
-const retryableStatuses = ['failed', 'dead']
+// Dead messages (unknown outcome, out of attempts or time) are worth retrying: "retry all" queues them.
+// Failed ones were rejected by the provider for this recipient. The sender retries them too, but only
+// when picked by hand, since a retry goes to the same contact (FEATURES.md, F11). Undelivered ones were
+// accepted and reported lost later; they are listed but can't be retried.
+const groupOf = (status: string) => (status === 'dead' ? 'can_retry' : status === 'failed' ? 'rejected' : 'not_delivered')
 
 const props = defineProps<{
   messages: Message[]
-  // All retryable messages of the send, which may be more than the listed ones.
+  // All messages of the send that "retry all" queues (dead ones), which may be more than the listed ones.
   retryable: number
   canRetry: boolean
   busy: boolean
@@ -24,9 +26,12 @@ const pending = ref<'all' | 'selected'>('all')
 
 const groups = computed(() =>
   [
-    { key: 'can_retry', selectable: true, rows: props.messages.filter((m) => retryableStatuses.includes(m.status)) },
-    { key: 'not_delivered', selectable: false, rows: props.messages.filter((m) => !retryableStatuses.includes(m.status)) },
-  ].filter((g) => g.rows.length),
+    { key: 'can_retry', selectable: true },
+    { key: 'rejected', selectable: true },
+    { key: 'not_delivered', selectable: false },
+  ]
+    .map((g) => ({ ...g, rows: props.messages.filter((m) => groupOf(m.status) === g.key) }))
+    .filter((g) => g.rows.length),
 )
 
 // Retried messages leave the list, and with it the selection.
@@ -95,7 +100,7 @@ function retry(target: 'all' | 'selected') {
         <tr class="border-t border-default bg-muted/40">
           <th colspan="6" scope="colgroup" class="px-4 py-2 text-start text-[12px] font-semibold">
             {{ t(`live.${g.key}`) }}
-            <span v-if="!g.selectable" class="ms-1 font-normal text-muted">{{ t('live.not_delivered_note') }}</span>
+            <span class="ms-1 font-normal text-muted">{{ t(`live.${g.key}_note`) }}</span>
           </th>
         </tr>
         <tr v-for="m in g.rows" :key="m.id" class="border-t border-default">
@@ -104,7 +109,9 @@ function retry(target: 'all' | 'selected') {
           </td>
           <td class="num px-4 py-2">{{ m.customer_id }}</td><td class="px-4 py-2">{{ t(`channel.${m.channel}`) }}</td>
           <td class="px-4 py-2"><StatusBadge kind="message" :value="m.status" size="sm" /></td>
-          <td class="px-4 py-2 font-mono text-[12px]">{{ m.last_error || '—' }}</td>
+          <!-- Undelivered callbacks carry no reason, and last_error is left from an earlier attempt. -->
+          <td v-if="m.status === 'undelivered'" class="px-4 py-2 text-muted">{{ t('live.reason_undelivered') }}</td>
+          <td v-else class="px-4 py-2 font-mono text-[12px]">{{ m.last_error || '—' }}</td>
           <td class="num px-4 py-2 text-end">{{ m.attempts }}</td>
         </tr>
       </tbody>

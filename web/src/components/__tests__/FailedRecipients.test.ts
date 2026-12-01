@@ -12,8 +12,8 @@ const stubs = {
   StatusBadge: { props: ['value'], template: '<span>{{ value }}</span>' },
 }
 
-const msg = (id: string, status: string): Message => ({
-  id, status, customer_id: 1, channel: 'sms', language: 'tr', variant: 'A', attempts: 1, updated_at: '2026-12-01T09:00:00Z',
+const msg = (id: string, status: string, last_error = ''): Message => ({
+  id, status, last_error, customer_id: 1, channel: 'sms', language: 'tr', variant: 'A', attempts: 1, updated_at: '2026-12-01T09:00:00Z',
 })
 // Undelivered first, as the api lists by id.
 const messages = [msg('u1', 'undelivered'), msg('f1', 'failed'), msg('u2', 'undelivered'), msg('d1', 'dead')]
@@ -27,13 +27,20 @@ function render(props: Partial<{ messages: Message[]; retryable: number; canRetr
 }
 
 describe('FailedRecipients', () => {
-  it('lists retryable messages first and undelivered ones under an explanation, without checkboxes', () => {
+  it('lists dead messages first, then rejected ones, then undelivered ones without checkboxes', () => {
     const w = render()
     const groups = w.findAll('tbody')
-    expect(groups.map((g) => g.attributes('data-test'))).toEqual(['can_retry', 'not_delivered'])
-    expect(groups[0].findAll('input[type=checkbox]')).toHaveLength(2)
-    expect(groups[1].findAll('input[type=checkbox]')).toHaveLength(0)
-    expect(groups[1].text()).toContain(en.live.not_delivered_note)
+    expect(groups.map((g) => g.attributes('data-test'))).toEqual(['can_retry', 'rejected', 'not_delivered'])
+    expect(groups.map((g) => g.findAll('input[type=checkbox]').length)).toEqual([1, 1, 0])
+    expect(groups[1].text()).toContain(en.live.rejected_note)
+    expect(groups[2].text()).toContain(en.live.not_delivered_note)
+  })
+
+  it('explains undelivered rows instead of showing an error left from an earlier attempt', () => {
+    const w = render({ messages: [msg('u1', 'undelivered', 'unavailable'), msg('f1', 'failed', 'invalid_recipient')] })
+    expect(w.find('[data-test=not_delivered]').text()).toContain(en.live.reason_undelivered)
+    expect(w.find('[data-test=not_delivered]').text()).not.toContain('unavailable')
+    expect(w.find('[data-test=rejected]').text()).toContain('invalid_recipient')
   })
 
   it.each([
@@ -43,7 +50,7 @@ describe('FailedRecipients', () => {
   ])('$name', async ({ retryable, busy, enabled }) => {
     const w = render({ retryable, busy })
     const all = w.find('[data-test=retry-all]')
-    expect(all.text()).toBe(`Retry all failed (${retryable})`)
+    expect(all.text()).toBe(`Retry all (${retryable})`)
     expect(all.attributes('disabled')).toBe(enabled ? undefined : '')
     expect(w.find('[data-test=retry-selected]').exists()).toBe(false)
     await all.trigger('click')
@@ -52,11 +59,10 @@ describe('FailedRecipients', () => {
 
   it('retries the selected messages and drops retried ones from the selection', async () => {
     const w = render()
-    const boxes = w.find('[data-test=can_retry]').findAll('input[type=checkbox]')
-    await boxes[0].trigger('change')
-    await boxes[1].trigger('change')
+    await w.find('[data-test=can_retry] input[type=checkbox]').trigger('change')
+    await w.find('[data-test=rejected] input[type=checkbox]').trigger('change')
     await w.find('[data-test=retry-selected]').trigger('click')
-    expect(w.emitted('retry')).toEqual([[['f1', 'd1']]])
+    expect(w.emitted('retry')).toEqual([[['d1', 'f1']]])
 
     await w.setProps({ messages: [msg('u1', 'undelivered'), msg('d1', 'dead')] })
     expect(w.find('[data-test=retry-selected]').text()).toBe('Retry selected (1)')
@@ -70,7 +76,7 @@ describe('FailedRecipients', () => {
 
   it('translates the new texts in Turkish', () => {
     const w = render({}, 'tr')
-    expect(w.find('[data-test=retry-all]').text()).toBe('Başarısızları tekrar dene (2)')
+    expect(w.find('[data-test=retry-all]').text()).toBe('Tümünü tekrar dene (2)')
     expect(w.text()).toContain(tr.live.not_delivered_note)
   })
 })

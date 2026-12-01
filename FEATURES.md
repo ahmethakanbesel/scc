@@ -198,9 +198,12 @@ provider and shows delivery status live.
 
 ## F11. Failed recipients
 
-- [ ] After a send, failed, dead and skipped messages are listed with their failure or skip reasons.
-- [ ] The marketer can retry selected messages (permission `campaign.retry`). By default only reasons
-      worth retrying are selected.
+- [ ] After a send, failed, dead and undelivered messages are listed with their failure reasons, in three
+      groups: worth retrying (`dead`: unknown outcome, out of attempts or time), rejected by the provider
+      (`failed`) and not delivered (`undelivered`). Skipped messages are counted by reason.
+- [ ] The marketer can retry messages (permission `campaign.retry`). "Retry all" queues only the ones
+      worth retrying; rejected ones can be selected by hand, since a retry goes to the same contact.
+      Undelivered ones were accepted by the provider and can't be retried.
 - [ ] A manual retry runs consent, quiet hours and rate limits again. A clearly rejected message gets a new
       idempotency key generation; an unknown outcome (timeout) keeps the same key.
 - [ ] Failed recipients can be exported as CSV (permission `campaign.export`). Contact details are masked

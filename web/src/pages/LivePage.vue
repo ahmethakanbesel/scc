@@ -65,9 +65,8 @@ const variants = computed(() => {
 const rate = (a: number, b: number) => (b > 0 ? n(a / b, 'percent') : '—')
 // The retry endpoint takes at most this many ids (contracts/api.yaml).
 const retryMax = 10000
-const retryable = computed(() =>
-  (dispatch.value?.counts ?? []).filter((c) => c.status === 'failed' || c.status === 'dead').reduce((a, c) => a + c.count, 0),
-)
+// "Retry all" queues dead messages only; rejected (failed) ones are retried when picked by hand.
+const retryable = computed(() => (dispatch.value?.counts ?? []).filter((c) => c.status === 'dead').reduce((a, c) => a + c.count, 0))
 const finished = computed(() => ['completed', 'cancelled', 'failed'].includes(dispatch.value?.status ?? ''))
 
 function fail(e: unknown) {
@@ -92,7 +91,7 @@ async function retryableIds() {
   const ids: string[] = []
   let after = ''
   for (;;) {
-    const page = await listMessages(`status=failed,dead&limit=1000${after ? `&after=${after}` : ''}`)
+    const page = await listMessages(`status=dead&limit=1000${after ? `&after=${after}` : ''}`)
     ids.push(...page.map((m) => m.id))
     if (page.length < 1000 || ids.length >= retryMax) return ids.slice(0, retryMax)
     after = page[page.length - 1].id

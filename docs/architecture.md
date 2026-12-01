@@ -122,8 +122,9 @@ Cancelling marks remaining messages cancelled.
 
 ### 5. Manual retry of failed recipients
 
-The api forwards selected message ids to the sender. Each message runs consent, quiet hours and rate
-limits again. Clearly rejected messages get a new idempotency key generation; unknown outcomes keep the
+The api forwards selected message ids to the sender. "Retry all" on the Live page selects every `dead`
+message (unknown outcome, out of attempts or time); `failed` ones (rejected by the provider) are only
+retried when picked by hand. Each message runs consent, quiet hours and rate limits again. Clearly rejected messages get a new idempotency key generation; unknown outcomes keep the
 same key.
 
 ## State machines
