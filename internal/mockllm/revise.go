@@ -70,7 +70,7 @@ func planRevisionReply(msg, scenario string, retry bool) string {
 		plan["campaign_vars"] = vars
 		changes = append(changes, pick(tr, fmt.Sprintf("İndirim %%%d oldu", n), fmt.Sprintf("Discount is now %d%%", n)))
 	}
-	if contains(in, "third variant", "another variant", "ucuncu varyant", "yeni varyant", "variant c") {
+	if contains(in, "third", "another variant", "ucuncu", "yeni varyant", "variant c") {
 		variants, _ := plan["variants"].([]any)
 		if len(variants) < 3 {
 			variants = append(variants, map[string]any{"key": string(rune('A' + len(variants))), "angle": pick(tr, "sadakat", "loyalty"), "weight": 0})

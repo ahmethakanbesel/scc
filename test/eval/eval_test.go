@@ -38,6 +38,14 @@ type evalCase struct {
 	Brief  string `json:"brief"`
 	Mock   bool   `json:"mock"`
 	Expect expect `json:"expect"`
+	// Revisions are applied one by one to the plan from the brief; each result is scored like a plan,
+	// so expectations include what the revision should have kept.
+	Revisions []revision `json:"revisions"`
+}
+
+type revision struct {
+	Instruction string `json:"instruction"`
+	Expect      expect `json:"expect"`
 }
 
 // localRules checks rules in-process with the real catalog, as segmentation would.
@@ -161,22 +169,39 @@ func TestEvaluationSet(t *testing.T) {
 				return
 			}
 			valid++
-			var failed []string
-			for name, ok := range score(res.Plan, c.Expect) {
-				checks++
-				if ok {
-					passed++
-				} else {
-					failed = append(failed, name)
+			judge := func(label string, p composer.Plan, e expect, attempts int) {
+				var failed []string
+				for name, ok := range score(p, e) {
+					checks++
+					if ok {
+						passed++
+					} else {
+						failed = append(failed, name)
+					}
+				}
+				t.Logf("%s: attempts %d; failed checks: %v", label, attempts, failed)
+				if !real && len(failed) > 0 {
+					t.Errorf("%s: the mock should satisfy every check; failed: %v", label, failed)
 				}
 			}
-			t.Logf("attempts %d; failed checks: %v", res.Attempts, failed)
-			if !real && len(failed) > 0 {
-				t.Errorf("the mock should satisfy every check; failed: %v", failed)
+			judge("plan", res.Plan, c.Expect, res.Attempts)
+			plan := res.Plan
+			for _, r := range c.Revisions {
+				rev, err := comp.RevisePlan(context.Background(), composer.RevisePlanInput{
+					Current: plan, Instruction: r.Instruction, Now: now, Timezone: "Europe/Istanbul",
+					AllowedChannels: []string{"sms", "email"}, EnabledLanguages: []string{"tr", "en"},
+				})
+				if err != nil {
+					t.Errorf("revision %q: no valid plan after %d attempts: %v %v", r.Instruction, rev.Attempts, err, rev.Problems)
+					return
+				}
+				valid++
+				judge("revision "+r.Instruction, rev.Plan, r.Expect, rev.Attempts)
+				plan = rev.Plan
 			}
 		})
 	}
-	t.Logf("valid plans %d; checks passed %d/%d", valid, passed, checks)
+	t.Logf("valid plans and revisions %d; checks passed %d/%d", valid, passed, checks)
 	if real && checks > 0 && float64(passed)/float64(checks) < 0.8 {
 		t.Errorf("plan match %.0f%% is below 80%%", 100*float64(passed)/float64(checks))
 	}

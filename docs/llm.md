@@ -212,6 +212,8 @@ is set by `MOCKLLM_TOKEN_DELAY`.
 `test/eval/cases.json` holds example briefs in Turkish and English, each with the plan properties we
 expect: segment fields and values, channels, variant count and weights, discount, coupon, schedule,
 and whether something unsupported (a field we don't have, an instruction inside the brief) is reported.
+A case can also list follow-up instructions (`revisions`), applied one after another to its plan; each
+revised plan is scored the same way, including what it should have kept (the other cities, the variants).
 
 - `make test` runs the cases the mock LLM understands and requires every check to pass. This tests the
   whole path (prompt, adapter, JSON Schema, rule checking, retries) without a key.
