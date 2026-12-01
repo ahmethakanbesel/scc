@@ -36,8 +36,9 @@ func New(cat *catalog.Catalog, previews *audience.Service, snapshots *snapshot.S
 	return &Server{catalog: cat, previews: previews, snapshots: snapshots, intake: intake, membersMax: membersMax, log: log}
 }
 
-// Handler returns the HTTP handler with authentication.
-func (s *Server) Handler(verifier httpx.TokenVerifier) http.Handler {
+// Handler returns the HTTP handler with authentication: ingest keys for intake when keys is not nil,
+// otherwise (and for everything else) the internal token.
+func (s *Server) Handler(verifier httpx.TokenVerifier, keys *IngestAuth) http.Handler {
 	strict := api.NewStrictHandlerWithOptions(s, nil, api.StrictHTTPServerOptions{
 		RequestErrorHandlerFunc: func(w http.ResponseWriter, _ *http.Request, err error) {
 			httpx.WriteError(w, http.StatusBadRequest, "invalid_request", map[string]any{"detail": err.Error()})
@@ -52,7 +53,11 @@ func (s *Server) Handler(verifier httpx.TokenVerifier) http.Handler {
 			httpx.WriteError(w, http.StatusBadRequest, "invalid_request", map[string]any{"detail": err.Error()})
 		},
 	})
-	return httpx.Chain(h, httpx.RequireTenant(verifier))
+	internal := httpx.Chain(h, httpx.RequireTenant(verifier))
+	if keys == nil {
+		return internal
+	}
+	return keys.Wrap(h, internal)
 }
 
 // GetCatalog returns the catalog.

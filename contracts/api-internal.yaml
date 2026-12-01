@@ -1,0 +1,38 @@
+openapi: 3.0.3
+info:
+  title: api internal endpoints
+  version: 1.0.0
+  description: |
+    Called by our other services only; not routed by Caddy. Authenticated with a signed service token
+    (`Authorization: Bearer …`, no tenant).
+paths:
+  /internal/ingest-keys/verify:
+    post:
+      operationId: verifyIngestKey
+      summary: Check an ingest key and return a short-lived internal token for its tenant
+      description: |
+        The answer carries a tenant token, not a tenant id, so no body names a tenant (DECISIONS.md, 32).
+        Segmentation caches it for INGEST_KEY_CACHE_TTL.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [key]
+              properties:
+                key: { type: string, maxLength: 200 }
+      responses:
+        "200":
+          description: The key is valid
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [key_id, token, expires_in]
+                properties:
+                  key_id: { type: string }
+                  token: { type: string }
+                  expires_in: { type: integer, description: Seconds }
+        "401":
+          description: Unknown, wrong or revoked key, or a bad service token

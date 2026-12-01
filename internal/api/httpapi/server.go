@@ -15,6 +15,7 @@ import (
 	"github.com/ahmethakanbesel/smart-campaign-composer/internal/api/auth"
 	"github.com/ahmethakanbesel/smart-campaign-composer/internal/api/campaign"
 	"github.com/ahmethakanbesel/smart-campaign-composer/internal/api/composer"
+	"github.com/ahmethakanbesel/smart-campaign-composer/internal/api/ingestkeys"
 	"github.com/ahmethakanbesel/smart-campaign-composer/internal/api/segclient"
 	"github.com/ahmethakanbesel/smart-campaign-composer/internal/api/senderclient"
 	"github.com/ahmethakanbesel/smart-campaign-composer/internal/api/settings"
@@ -47,14 +48,15 @@ type Server struct {
 	settings  *settings.Service
 	seg       Segmentation
 	sender    Sender
+	keys      *ingestkeys.Service
 	audit     campaign.Auditor
 	opts      Options
 	log       *slog.Logger
 }
 
 // New returns the server.
-func New(a *auth.Service, c *campaign.Service, s *settings.Service, seg Segmentation, sender Sender, audit campaign.Auditor, opts Options, log *slog.Logger) *Server {
-	return &Server{auth: a, campaigns: c, settings: s, seg: seg, sender: sender, audit: audit, opts: opts, log: log}
+func New(a *auth.Service, c *campaign.Service, s *settings.Service, seg Segmentation, sender Sender, keys *ingestkeys.Service, audit campaign.Auditor, opts Options, log *slog.Logger) *Server {
+	return &Server{auth: a, campaigns: c, settings: s, seg: seg, sender: sender, keys: keys, audit: audit, opts: opts, log: log}
 }
 
 // Handler returns the HTTP handler.
@@ -84,9 +86,9 @@ func (s *Server) writeError(w http.ResponseWriter, r *http.Request, err error) {
 	switch {
 	case errors.Is(err, auth.ErrNoSession):
 		httpx.WriteError(w, http.StatusUnauthorized, "unauthenticated", nil)
-	case errors.Is(err, campaign.ErrNotAllowed), errors.Is(err, settings.ErrNotAllowed):
+	case errors.Is(err, campaign.ErrNotAllowed), errors.Is(err, settings.ErrNotAllowed), errors.Is(err, ingestkeys.ErrNotAllowed):
 		httpx.WriteError(w, http.StatusForbidden, "forbidden", nil)
-	case errors.Is(err, campaign.ErrNotFound), errors.Is(err, campaign.ErrUnknownPiece):
+	case errors.Is(err, campaign.ErrNotFound), errors.Is(err, campaign.ErrUnknownPiece), errors.Is(err, ingestkeys.ErrNotFound):
 		httpx.WriteError(w, http.StatusNotFound, "not_found", nil)
 	case errors.Is(err, campaign.ErrVersion), errors.Is(err, settings.ErrVersion):
 		httpx.WriteError(w, http.StatusConflict, "version_conflict", nil)

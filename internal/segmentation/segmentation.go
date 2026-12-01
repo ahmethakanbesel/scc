@@ -4,11 +4,15 @@ package segmentation
 
 import (
 	"context"
+	"errors"
 	"time"
+
+	"github.com/go-redis/redis_rate/v10"
 
 	"github.com/ahmethakanbesel/smart-campaign-composer/internal/platform/httpx"
 	"github.com/ahmethakanbesel/smart-campaign-composer/internal/platform/internaltoken"
 	"github.com/ahmethakanbesel/smart-campaign-composer/internal/platform/run"
+	"github.com/ahmethakanbesel/smart-campaign-composer/internal/platform/valkey"
 	"github.com/ahmethakanbesel/smart-campaign-composer/internal/segmentation/audience"
 	"github.com/ahmethakanbesel/smart-campaign-composer/internal/segmentation/catalog"
 	"github.com/ahmethakanbesel/smart-campaign-composer/internal/segmentation/chstore"
@@ -51,12 +55,18 @@ func New(ctx context.Context, cfg *Config, env run.Env) ([]run.Component, error)
 		MaxProperties: cfg.IngestMaxProperties, FutureClamp: cfg.IngestFutureClamp, MaxEventAge: cfg.IngestMaxEventAge,
 	}, now)
 	signer := internaltoken.New(cfg.AuthToken, time.Minute, now)
-	handler := httpapi.New(cat, previews, snapshots, intake, cfg.MembersPageMax, env.Log).Handler(signer)
+	rdb, err := valkey.Open(cfg.URL)
+	if err != nil {
+		return nil, err
+	}
+	env.Ready("valkey", valkey.Ping(rdb))
+	keys := httpapi.NewIngestAuth(cfg.APIURL, signer, redis_rate.NewLimiter(rdb), cfg.IngestRatePerSecond, cfg.IngestKeyCacheTTL, now)
+	handler := httpapi.New(cat, previews, snapshots, intake, cfg.MembersPageMax, env.Log).Handler(signer, keys)
 	srv := httpx.NewServer(cfg.HTTPAddr, handler, cfg.Server)
 
 	return []run.Component{
 		func(ctx context.Context) error { return httpx.Serve(ctx, srv, cfg.ShutdownTimeout) },
 		snapshots.Run,
-		func(ctx context.Context) error { <-ctx.Done(); return store.Close() },
+		func(ctx context.Context) error { <-ctx.Done(); return errors.Join(store.Close(), rdb.Close()) },
 	}, nil
 }

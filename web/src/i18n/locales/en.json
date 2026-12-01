@@ -329,5 +329,18 @@
     "fallback_not_enabled": "The fallback language must be enabled.",
     "timezone_unknown": "Unknown time zone.",
     "quiet_hours_incomplete": "Give both the start and the end of quiet hours."
+  },
+  "keys": {
+    "title": "Ingest keys",
+    "help": "Systems that send events and consent changes authenticate with a key. Only a hash is stored.",
+    "copy_now": "Copy this key now; it won't be shown again.",
+    "name": "Name",
+    "id": "Key id",
+    "last_used": "Last used",
+    "revoked": "Revoked",
+    "never": "Never",
+    "revoke": "Revoke",
+    "name_placeholder": "For example: website events",
+    "create": "Create key"
   }
 }

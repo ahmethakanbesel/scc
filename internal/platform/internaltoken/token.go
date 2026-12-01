@@ -47,25 +47,50 @@ func (s *Signer) Sign(t tenant.ID, issuer string) string {
 	return prefix + payload + "." + s.mac(payload)
 }
 
-// Verify checks a token and returns its tenant and issuer.
+// SignService returns a token for a call that isn't on behalf of a tenant, such as checking an
+// ingest key.
+func (s *Signer) SignService(issuer string) string {
+	body, _ := json.Marshal(claims{Issuer: issuer, Expires: s.now().Add(s.ttl).Unix()}) // plain struct
+	payload := base64.RawURLEncoding.EncodeToString(body)
+	return prefix + payload + "." + s.mac(payload)
+}
+
+// VerifyService checks a service token and returns its issuer. Tenant tokens are refused.
+func (s *Signer) VerifyService(token string) (string, error) {
+	c, err := s.claims(token)
+	if err != nil || c.Tenant != uuid.Nil {
+		return "", ErrInvalid
+	}
+	return c.Issuer, nil
+}
+
+// Verify checks a tenant token and returns its tenant and issuer. Service tokens are refused.
 func (s *Signer) Verify(token string) (tenant.ID, string, error) {
-	rest, ok := strings.CutPrefix(token, prefix)
-	if !ok {
-		return tenant.ID{}, "", ErrInvalid
-	}
-	payload, sig, ok := strings.Cut(rest, ".")
-	if !ok || !hmac.Equal([]byte(sig), []byte(s.mac(payload))) {
-		return tenant.ID{}, "", ErrInvalid
-	}
-	body, err := base64.RawURLEncoding.DecodeString(payload)
-	if err != nil {
-		return tenant.ID{}, "", ErrInvalid
-	}
-	var c claims
-	if err := json.Unmarshal(body, &c); err != nil || c.Tenant == uuid.Nil || s.now().Unix() > c.Expires {
+	c, err := s.claims(token)
+	if err != nil || c.Tenant == uuid.Nil {
 		return tenant.ID{}, "", ErrInvalid
 	}
 	return tenant.Trusted(c.Tenant), c.Issuer, nil
+}
+
+func (s *Signer) claims(token string) (claims, error) {
+	rest, ok := strings.CutPrefix(token, prefix)
+	if !ok {
+		return claims{}, ErrInvalid
+	}
+	payload, sig, ok := strings.Cut(rest, ".")
+	if !ok || !hmac.Equal([]byte(sig), []byte(s.mac(payload))) {
+		return claims{}, ErrInvalid
+	}
+	body, err := base64.RawURLEncoding.DecodeString(payload)
+	if err != nil {
+		return claims{}, ErrInvalid
+	}
+	var c claims
+	if err := json.Unmarshal(body, &c); err != nil || s.now().Unix() > c.Expires {
+		return claims{}, ErrInvalid
+	}
+	return c, nil
 }
 
 func (s *Signer) mac(payload string) string {

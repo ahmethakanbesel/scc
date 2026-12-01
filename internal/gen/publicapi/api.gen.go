@@ -408,6 +408,15 @@ type GenerateRequest struct {
 	} `json:"only,omitempty"`
 }
 
+// IngestKey defines model for IngestKey.
+type IngestKey struct {
+	CreatedAt  time.Time  `json:"created_at"`
+	Id         string     `json:"id"`
+	LastUsedAt *time.Time `json:"last_used_at,omitempty"`
+	Name       string     `json:"name"`
+	RevokedAt  *time.Time `json:"revoked_at,omitempty"`
+}
+
 // Length defines model for Length.
 type Length struct {
 	Length int `json:"length"`
@@ -460,6 +469,16 @@ type Message struct {
 	Status     string             `json:"status"`
 	UpdatedAt  time.Time          `json:"updated_at"`
 	Variant    string             `json:"variant"`
+}
+
+// NewIngestKey defines model for NewIngestKey.
+type NewIngestKey struct {
+	CreatedAt time.Time `json:"created_at"`
+	Id        string    `json:"id"`
+
+	// Key scc_ik_<id>_<secret>; shown once
+	Key  string `json:"key"`
+	Name string `json:"name"`
 }
 
 // Piece defines model for Piece.
@@ -649,6 +668,11 @@ type RetryMessagesParams struct {
 	IdempotencyKey *IdempotencyKey `json:"Idempotency-Key,omitempty"`
 }
 
+// CreateIngestKeyJSONBody defines body for CreateIngestKey for application/json ContentType.
+type CreateIngestKeyJSONBody struct {
+	Name string `json:"name"`
+}
+
 // LoginJSONRequestBody defines body for Login for application/json ContentType.
 type LoginJSONRequestBody = LoginRequest
 
@@ -681,6 +705,9 @@ type RetryMessagesJSONRequestBody RetryMessagesJSONBody
 
 // UpdatePlanJSONRequestBody defines body for UpdatePlan for application/json ContentType.
 type UpdatePlanJSONRequestBody = UpdatePlanRequest
+
+// CreateIngestKeyJSONRequestBody defines body for CreateIngestKey for application/json ContentType.
+type CreateIngestKeyJSONRequestBody CreateIngestKeyJSONBody
 
 // PreviewSegmentJSONRequestBody defines body for PreviewSegment for application/json ContentType.
 type PreviewSegmentJSONRequestBody = PreviewRequest
@@ -756,6 +783,15 @@ type ServerInterface interface {
 
 	// (GET /t/{tenant}/catalog)
 	GetCatalog(w http.ResponseWriter, r *http.Request, tenant Tenant)
+	// ListIngestKeys Ingest keys for event and consent intake (admins)
+	// (GET /t/{tenant}/ingest-keys)
+	ListIngestKeys(w http.ResponseWriter, r *http.Request, tenant Tenant)
+	// CreateIngestKey Create a key; the full key is shown only in this response
+	// (POST /t/{tenant}/ingest-keys)
+	CreateIngestKey(w http.ResponseWriter, r *http.Request, tenant Tenant)
+
+	// (DELETE /t/{tenant}/ingest-keys/{key_id})
+	RevokeIngestKey(w http.ResponseWriter, r *http.Request, tenant Tenant, keyId string)
 
 	// (POST /t/{tenant}/preview)
 	PreviewSegment(w http.ResponseWriter, r *http.Request, tenant Tenant)
@@ -1691,6 +1727,93 @@ func (siw *ServerInterfaceWrapper) GetCatalog(w http.ResponseWriter, r *http.Req
 	handler.ServeHTTP(w, r)
 }
 
+// ListIngestKeys operation middleware
+func (siw *ServerInterfaceWrapper) ListIngestKeys(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "tenant" -------------
+	var tenant Tenant
+
+	err = runtime.BindStyledParameterWithOptions("simple", "tenant", r.PathValue("tenant"), &tenant, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "tenant", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.ListIngestKeys(w, r, tenant)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// CreateIngestKey operation middleware
+func (siw *ServerInterfaceWrapper) CreateIngestKey(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "tenant" -------------
+	var tenant Tenant
+
+	err = runtime.BindStyledParameterWithOptions("simple", "tenant", r.PathValue("tenant"), &tenant, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "tenant", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.CreateIngestKey(w, r, tenant)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// RevokeIngestKey operation middleware
+func (siw *ServerInterfaceWrapper) RevokeIngestKey(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "tenant" -------------
+	var tenant Tenant
+
+	err = runtime.BindStyledParameterWithOptions("simple", "tenant", r.PathValue("tenant"), &tenant, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "tenant", Err: err})
+		return
+	}
+
+	// ------------- Path parameter "key_id" -------------
+	var keyId string
+
+	err = runtime.BindStyledParameterWithOptions("simple", "key_id", r.PathValue("key_id"), &keyId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "key_id", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.RevokeIngestKey(w, r, tenant, keyId)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
 // PreviewSegment operation middleware
 func (siw *ServerInterfaceWrapper) PreviewSegment(w http.ResponseWriter, r *http.Request) {
 
@@ -1912,6 +2035,9 @@ func HandlerWithOptions(si ServerInterface, options StdHTTPServerOptions) http.H
 	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/t/{tenant}/campaigns/{campaign_id}/messages/retry", wrapper.RetryMessages)
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/t/{tenant}/breakers", wrapper.ListBreakers)
 	m.HandleFunc(http.MethodPut+" "+options.BaseURL+"/t/{tenant}/breakers/{channel}", wrapper.SetBreaker)
+	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/t/{tenant}/ingest-keys", wrapper.ListIngestKeys)
+	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/t/{tenant}/ingest-keys", wrapper.CreateIngestKey)
+	m.HandleFunc(http.MethodDelete+" "+options.BaseURL+"/t/{tenant}/ingest-keys/{key_id}", wrapper.RevokeIngestKey)
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/t/{tenant}/settings", wrapper.GetSettings)
 	m.HandleFunc(http.MethodPut+" "+options.BaseURL+"/t/{tenant}/settings", wrapper.UpdateSettings)
 
@@ -3058,6 +3184,121 @@ func (response GetCatalogdefaultJSONResponse) VisitGetCatalogResponse(w http.Res
 	return err
 }
 
+type ListIngestKeysRequestObject struct {
+	Tenant Tenant `json:"tenant"`
+}
+
+type ListIngestKeysResponseObject interface {
+	VisitListIngestKeysResponse(w http.ResponseWriter) error
+}
+
+type ListIngestKeys200JSONResponse struct {
+	Keys []IngestKey `json:"keys"`
+}
+
+func (response ListIngestKeys200JSONResponse) VisitListIngestKeysResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ListIngestKeysdefaultJSONResponse struct {
+	Body       Error
+	StatusCode int
+}
+
+func (response ListIngestKeysdefaultJSONResponse) VisitListIngestKeysResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(response.StatusCode)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type CreateIngestKeyRequestObject struct {
+	Tenant Tenant `json:"tenant"`
+	Body   *CreateIngestKeyJSONRequestBody
+}
+
+type CreateIngestKeyResponseObject interface {
+	VisitCreateIngestKeyResponse(w http.ResponseWriter) error
+}
+
+type CreateIngestKey201JSONResponse NewIngestKey
+
+func (response CreateIngestKey201JSONResponse) VisitCreateIngestKeyResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(201)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type CreateIngestKeydefaultJSONResponse struct {
+	Body       Error
+	StatusCode int
+}
+
+func (response CreateIngestKeydefaultJSONResponse) VisitCreateIngestKeyResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(response.StatusCode)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type RevokeIngestKeyRequestObject struct {
+	Tenant Tenant `json:"tenant"`
+	KeyId  string `json:"key_id"`
+}
+
+type RevokeIngestKeyResponseObject interface {
+	VisitRevokeIngestKeyResponse(w http.ResponseWriter) error
+}
+
+type RevokeIngestKey204Response struct {
+}
+
+func (response RevokeIngestKey204Response) VisitRevokeIngestKeyResponse(w http.ResponseWriter) error {
+	w.WriteHeader(204)
+	return nil
+}
+
+type RevokeIngestKeydefaultJSONResponse struct {
+	Body       Error
+	StatusCode int
+}
+
+func (response RevokeIngestKeydefaultJSONResponse) VisitRevokeIngestKeyResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(response.StatusCode)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
 type PreviewSegmentRequestObject struct {
 	Tenant Tenant `json:"tenant"`
 	Body   *PreviewSegmentJSONRequestBody
@@ -3287,6 +3528,15 @@ type StrictServerInterface interface {
 
 	// (GET /t/{tenant}/catalog)
 	GetCatalog(ctx context.Context, request GetCatalogRequestObject) (GetCatalogResponseObject, error)
+	// ListIngestKeys Ingest keys for event and consent intake (admins)
+	// (GET /t/{tenant}/ingest-keys)
+	ListIngestKeys(ctx context.Context, request ListIngestKeysRequestObject) (ListIngestKeysResponseObject, error)
+	// CreateIngestKey Create a key; the full key is shown only in this response
+	// (POST /t/{tenant}/ingest-keys)
+	CreateIngestKey(ctx context.Context, request CreateIngestKeyRequestObject) (CreateIngestKeyResponseObject, error)
+
+	// (DELETE /t/{tenant}/ingest-keys/{key_id})
+	RevokeIngestKey(ctx context.Context, request RevokeIngestKeyRequestObject) (RevokeIngestKeyResponseObject, error)
 
 	// (POST /t/{tenant}/preview)
 	PreviewSegment(ctx context.Context, request PreviewSegmentRequestObject) (PreviewSegmentResponseObject, error)
@@ -4010,6 +4260,92 @@ func (sh *strictHandler) GetCatalog(w http.ResponseWriter, r *http.Request, tena
 	}
 }
 
+// ListIngestKeys operation middleware
+func (sh *strictHandler) ListIngestKeys(w http.ResponseWriter, r *http.Request, tenant Tenant) {
+	var request ListIngestKeysRequestObject
+
+	request.Tenant = tenant
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.ListIngestKeys(ctx, request.(ListIngestKeysRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "ListIngestKeys")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(ListIngestKeysResponseObject); ok {
+		if err := validResponse.VisitListIngestKeysResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// CreateIngestKey operation middleware
+func (sh *strictHandler) CreateIngestKey(w http.ResponseWriter, r *http.Request, tenant Tenant) {
+	var request CreateIngestKeyRequestObject
+
+	request.Tenant = tenant
+
+	var body CreateIngestKeyJSONRequestBody
+	if err := runtime.BindJSONBody(r, &body); err != nil {
+		sh.options.RequestErrorHandlerFunc(w, r, fmt.Errorf("can't decode JSON body: %w", err))
+		return
+	}
+	request.Body = &body
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.CreateIngestKey(ctx, request.(CreateIngestKeyRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "CreateIngestKey")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(CreateIngestKeyResponseObject); ok {
+		if err := validResponse.VisitCreateIngestKeyResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// RevokeIngestKey operation middleware
+func (sh *strictHandler) RevokeIngestKey(w http.ResponseWriter, r *http.Request, tenant Tenant, keyId string) {
+	var request RevokeIngestKeyRequestObject
+
+	request.Tenant = tenant
+	request.KeyId = keyId
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.RevokeIngestKey(ctx, request.(RevokeIngestKeyRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "RevokeIngestKey")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(RevokeIngestKeyResponseObject); ok {
+		if err := validResponse.VisitRevokeIngestKeyResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
 // PreviewSegment operation middleware
 func (sh *strictHandler) PreviewSegment(w http.ResponseWriter, r *http.Request, tenant Tenant) {
 	var request PreviewSegmentRequestObject
@@ -4107,71 +4443,75 @@ func (sh *strictHandler) UpdateSettings(w http.ResponseWriter, r *http.Request, 
 // const string: with thousands of chunks the chained `+` fold is several
 // times slower for the Go compiler than parsing a slice literal.
 var swaggerSpec = []string{
-	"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",
-	"zpPgLOjhjASLm8X/BgA=",
+	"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",
 }
 
 // decodeSpec returns the embedded OpenAPI spec as raw JSON bytes,

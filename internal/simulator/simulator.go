@@ -13,6 +13,7 @@ import (
 
 	seg "github.com/ahmethakanbesel/smart-campaign-composer/internal/gen/segmentationapi"
 	snd "github.com/ahmethakanbesel/smart-campaign-composer/internal/gen/senderapi"
+	"github.com/ahmethakanbesel/smart-campaign-composer/internal/ingestkey"
 	"github.com/ahmethakanbesel/smart-campaign-composer/internal/platform/httpx"
 	"github.com/ahmethakanbesel/smart-campaign-composer/internal/platform/internaltoken"
 	"github.com/ahmethakanbesel/smart-campaign-composer/internal/platform/run"
@@ -34,7 +35,20 @@ func New(_ context.Context, cfg *Config, env run.Env) ([]run.Component, error) {
 		return nil
 	}
 	hc := &http.Client{Timeout: 10 * time.Second}
-	segc, err := seg.NewClientWithResponses(cfg.SegmentationURL, seg.WithHTTPClient(hc), seg.WithRequestEditorFn(editor))
+	// Intake uses each tenant's ingest key, like an outside system would (DECISIONS.md, 34).
+	keys := map[string]string{}
+	for _, t := range seed.Tenants {
+		_, keys[t.ID.String()] = ingestkey.Dev(cfg.AuthToken, t.Slug)
+	}
+	keyEditor := func(ctx context.Context, req *http.Request) error {
+		t, err := tenant.From(ctx)
+		if err != nil {
+			return err
+		}
+		req.Header.Set("Authorization", "Bearer "+keys[t.String()])
+		return nil
+	}
+	segc, err := seg.NewClientWithResponses(cfg.SegmentationURL, seg.WithHTTPClient(hc), seg.WithRequestEditorFn(keyEditor))
 	if err != nil {
 		return nil, err
 	}

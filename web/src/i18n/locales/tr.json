@@ -329,5 +329,18 @@
     "fallback_not_enabled": "Yedek dil etkin olmalı.",
     "timezone_unknown": "Bilinmeyen saat dilimi.",
     "quiet_hours_incomplete": "Sessiz saatlerin başlangıcını ve bitişini birlikte gir."
+  },
+  "keys": {
+    "title": "Veri alım anahtarları",
+    "help": "Olay ve izin değişikliği gönderen sistemler bir anahtarla kimlik doğrular. Yalnızca özeti saklanır.",
+    "copy_now": "Bu anahtarı şimdi kopyala; bir daha gösterilmeyecek.",
+    "name": "Ad",
+    "id": "Anahtar kimliği",
+    "last_used": "Son kullanım",
+    "revoked": "İptal edildi",
+    "never": "Hiç",
+    "revoke": "İptal et",
+    "name_placeholder": "Örneğin: web sitesi olayları",
+    "create": "Anahtar oluştur"
   }
 }

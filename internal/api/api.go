@@ -11,6 +11,7 @@ import (
 	"github.com/ahmethakanbesel/smart-campaign-composer/internal/api/campaign"
 	"github.com/ahmethakanbesel/smart-campaign-composer/internal/api/composer"
 	"github.com/ahmethakanbesel/smart-campaign-composer/internal/api/httpapi"
+	"github.com/ahmethakanbesel/smart-campaign-composer/internal/api/ingestkeys"
 	"github.com/ahmethakanbesel/smart-campaign-composer/internal/api/llm/anthropic"
 	"github.com/ahmethakanbesel/smart-campaign-composer/internal/api/llm/recorder"
 	"github.com/ahmethakanbesel/smart-campaign-composer/internal/api/pgstore"
@@ -61,11 +62,13 @@ func New(ctx context.Context, cfg *Config, env run.Env) ([]run.Component, error)
 	audit := pgstore.NewAuditStore(db, env.Log)
 	campaigns := campaign.NewService(pgstore.NewCampaignStore(db), comp.get, settingsStore, sender, audit, cfg.LLMMaxConcurrency, now)
 	authSvc := auth.NewService(pgstore.NewAuthStore(db), cfg.SessionTTL, now)
-	srv := httpapi.New(authSvc, campaigns, settings.NewService(settingsStore), seg, sender, audit, httpapi.Options{
+	keys := ingestkeys.NewService(pgstore.NewIngestKeyStore(db), now)
+	srv := httpapi.New(authSvc, campaigns, settings.NewService(settingsStore), seg, sender, keys, audit, httpapi.Options{
 		CookieSecure: cfg.CookieSecure, AllowScenario: env.Stage != config.Prod,
 	}, env.Log)
 
 	mux := http.NewServeMux()
+	mux.Handle("POST /internal/ingest-keys/verify", httpapi.VerifyIngestKey(keys, internaltoken.New(cfg.AuthToken, 5*time.Minute, now), 5*time.Minute))
 	mux.Handle("/u/", httpapi.NewUnsubscribe(cfg.UnsubscribeSigningKey, sender, cfg.UnsubscribeRatePerMinute, now))
 	mux.Handle("/", srv.Handler())
 	server := httpx.NewServer(cfg.HTTPAddr, mux, cfg.Server)

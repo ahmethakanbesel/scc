@@ -469,6 +469,56 @@ paths:
               schema: { $ref: "#/components/schemas/Breaker" }
         default: { $ref: "#/components/responses/Error" }
 
+  /t/{tenant}/ingest-keys:
+    get:
+      operationId: listIngestKeys
+      summary: Ingest keys for event and consent intake (admins)
+      parameters: [{ $ref: "#/components/parameters/Tenant" }]
+      responses:
+        "200":
+          description: Keys, without their secrets
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [keys]
+                properties:
+                  keys:
+                    type: array
+                    items: { $ref: "#/components/schemas/IngestKey" }
+        default: { $ref: "#/components/responses/Error" }
+    post:
+      operationId: createIngestKey
+      summary: Create a key; the full key is shown only in this response
+      parameters: [{ $ref: "#/components/parameters/Tenant" }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [name]
+              additionalProperties: false
+              properties:
+                name: { type: string, minLength: 1, maxLength: 80 }
+      responses:
+        "201":
+          description: Created
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/NewIngestKey" }
+        default: { $ref: "#/components/responses/Error" }
+
+  /t/{tenant}/ingest-keys/{key_id}:
+    delete:
+      operationId: revokeIngestKey
+      parameters:
+        - $ref: "#/components/parameters/Tenant"
+        - { name: key_id, in: path, required: true, schema: { type: string } }
+      responses:
+        "204": { description: Revoked }
+        default: { $ref: "#/components/responses/Error" }
+
   /t/{tenant}/settings:
     get:
       operationId: getSettings
@@ -862,6 +912,25 @@ components:
         state: { type: string, enum: [closed, open, half_open] }
         mode: { type: string, enum: [auto, open, closed] }
         open_until: { type: string, format: date-time }
+
+    IngestKey:
+      type: object
+      required: [id, name, created_at]
+      properties:
+        id: { type: string }
+        name: { type: string }
+        created_at: { type: string, format: date-time }
+        last_used_at: { type: string, format: date-time }
+        revoked_at: { type: string, format: date-time }
+
+    NewIngestKey:
+      type: object
+      required: [id, name, key, created_at]
+      properties:
+        id: { type: string }
+        name: { type: string }
+        key: { type: string, description: "scc_ik_<id>_<secret>; shown once" }
+        created_at: { type: string, format: date-time }
 
     Settings:
       type: object

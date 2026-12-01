@@ -4,6 +4,7 @@ import { onMounted, ref } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { useRoute } from 'vue-router'
 import { api, ApiError, type Settings } from '../api/client'
+import IngestKeys from '../components/IngestKeys.vue'
 import { can } from '../session'
 
 const { t } = useI18n()
@@ -71,6 +72,7 @@ async function save() {
         <UButton v-if="admin" type="submit" :loading="busy" :label="t('common.save')" />
         <p v-else class="text-[13px] text-muted">{{ t('settings.admins_only') }}</p>
       </form>
+      <IngestKeys v-if="admin" :tenant="tenant" class="mt-4 max-w-2xl" />
     </template>
   </UDashboardPanel>
 </template>

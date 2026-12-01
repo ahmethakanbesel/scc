@@ -45,3 +45,17 @@ func TestRejects(t *testing.T) {
 		})
 	}
 }
+
+func TestServiceTokensAreSeparate(t *testing.T) {
+	now := time.Unix(1_800_000_000, 0)
+	s := internaltoken.New("secret", time.Minute, func() time.Time { return now })
+	if issuer, err := s.VerifyService(s.SignService("segmentation")); err != nil || issuer != "segmentation" {
+		t.Errorf("VerifyService() = %q, %v", issuer, err)
+	}
+	if _, _, err := s.Verify(s.SignService("segmentation")); !errors.Is(err, internaltoken.ErrInvalid) {
+		t.Error("a service token was accepted as a tenant token")
+	}
+	if _, err := s.VerifyService(s.Sign(tenant.Trusted(uuid.New()), "api")); !errors.Is(err, internaltoken.ErrInvalid) {
+		t.Error("a tenant token was accepted as a service token")
+	}
+}

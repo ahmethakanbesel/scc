@@ -17,6 +17,7 @@ import (
 
 	"github.com/ahmethakanbesel/smart-campaign-composer/internal/api/auth"
 	seg "github.com/ahmethakanbesel/smart-campaign-composer/internal/gen/segmentationapi"
+	"github.com/ahmethakanbesel/smart-campaign-composer/internal/ingestkey"
 	"github.com/ahmethakanbesel/smart-campaign-composer/internal/platform/internaltoken"
 	"github.com/ahmethakanbesel/smart-campaign-composer/internal/platform/tenant"
 )
@@ -79,7 +80,7 @@ func Run(ctx context.Context, cfg *Config, log *slog.Logger) error {
 			"acme-moda": {"viewer", []string{"sms", "email"}},
 		}},
 	}
-	if err := seedAPI(ctx, conn, tenants, users); err != nil {
+	if err := seedAPI(ctx, conn, tenants, users, cfg.InternalAuthToken); err != nil {
 		return fmt.Errorf("api data: %w", err)
 	}
 	log.InfoContext(ctx, "seeded tenants and users", "tenants", len(tenants), "users", len(users))
@@ -110,7 +111,7 @@ func Run(ctx context.Context, cfg *Config, log *slog.Logger) error {
 	return nil
 }
 
-func seedAPI(ctx context.Context, conn *pgx.Conn, tenants []Tenant, users []user) error {
+func seedAPI(ctx context.Context, conn *pgx.Conn, tenants []Tenant, users []user, internalSecret string) error {
 	tx, err := conn.Begin(ctx)
 	if err != nil {
 		return err
@@ -126,6 +127,13 @@ func seedAPI(ctx context.Context, conn *pgx.Conn, tenants []Tenant, users []user
 		}
 		if _, err := tx.Exec(ctx, `INSERT INTO settings (enabled_languages, fallback_language, timezone, quiet_hours_start, quiet_hours_end)
 			VALUES ('{tr,en}', 'tr', 'Europe/Istanbul', '22:00', '09:00')`); err != nil {
+			return err
+		}
+		// The simulator's key; derived from the internal secret, so dev and test only.
+		id, key := ingestkey.Dev(internalSecret, t.Slug)
+		_, secret, _ := ingestkey.Parse(key)
+		if _, err := tx.Exec(ctx, `INSERT INTO ingest_keys (id, tenant_id, name, secret_hash) VALUES ($1, $2, 'Simulator (dev)', $3)`,
+			id, t.ID, ingestkey.Hash(secret)); err != nil {
 			return err
 		}
 	}

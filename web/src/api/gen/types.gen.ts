@@ -245,6 +245,24 @@ export type Breaker = {
     open_until?: string;
 };
 
+export type IngestKey = {
+    id: string;
+    name: string;
+    created_at: string;
+    last_used_at?: string;
+    revoked_at?: string;
+};
+
+export type NewIngestKey = {
+    id: string;
+    name: string;
+    /**
+     * scc_ik_<id>_<secret>; shown once
+     */
+    key: string;
+    created_at: string;
+};
+
 export type Settings = {
     enabled_languages: Array<'tr' | 'en'>;
     fallback_language: 'tr' | 'en';
@@ -1047,6 +1065,101 @@ export type SetBreakerResponses = {
 };
 
 export type SetBreakerResponse = SetBreakerResponses[keyof SetBreakerResponses];
+
+export type ListIngestKeysData = {
+    body?: never;
+    path: {
+        /**
+         * Tenant slug
+         */
+        tenant: string;
+    };
+    query?: never;
+    url: '/t/{tenant}/ingest-keys';
+};
+
+export type ListIngestKeysErrors = {
+    /**
+     * Error
+     */
+    default: Error;
+};
+
+export type ListIngestKeysError = ListIngestKeysErrors[keyof ListIngestKeysErrors];
+
+export type ListIngestKeysResponses = {
+    /**
+     * Keys, without their secrets
+     */
+    200: {
+        keys: Array<IngestKey>;
+    };
+};
+
+export type ListIngestKeysResponse = ListIngestKeysResponses[keyof ListIngestKeysResponses];
+
+export type CreateIngestKeyData = {
+    body: {
+        name: string;
+    };
+    path: {
+        /**
+         * Tenant slug
+         */
+        tenant: string;
+    };
+    query?: never;
+    url: '/t/{tenant}/ingest-keys';
+};
+
+export type CreateIngestKeyErrors = {
+    /**
+     * Error
+     */
+    default: Error;
+};
+
+export type CreateIngestKeyError = CreateIngestKeyErrors[keyof CreateIngestKeyErrors];
+
+export type CreateIngestKeyResponses = {
+    /**
+     * Created
+     */
+    201: NewIngestKey;
+};
+
+export type CreateIngestKeyResponse = CreateIngestKeyResponses[keyof CreateIngestKeyResponses];
+
+export type RevokeIngestKeyData = {
+    body?: never;
+    path: {
+        /**
+         * Tenant slug
+         */
+        tenant: string;
+        key_id: string;
+    };
+    query?: never;
+    url: '/t/{tenant}/ingest-keys/{key_id}';
+};
+
+export type RevokeIngestKeyErrors = {
+    /**
+     * Error
+     */
+    default: Error;
+};
+
+export type RevokeIngestKeyError = RevokeIngestKeyErrors[keyof RevokeIngestKeyErrors];
+
+export type RevokeIngestKeyResponses = {
+    /**
+     * Revoked
+     */
+    204: void;
+};
+
+export type RevokeIngestKeyResponse = RevokeIngestKeyResponses[keyof RevokeIngestKeyResponses];
 
 export type GetSettingsData = {
     body?: never;
