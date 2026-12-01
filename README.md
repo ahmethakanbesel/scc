@@ -47,7 +47,7 @@ fails with `vitest: command not found`:
 
 ```sh
 make test       # unit and integration tests (Docker required for integration tests)
-make lint       # golangci-lint (installed into ./bin on first run), config docs check, frontend typecheck and i18n catalogs
+make lint       # golangci-lint (installed into ./bin on first run), config docs check, frontend typecheck, raw text in templates and i18n catalogs
 make smoke      # brief → sent messages against the running stack (scripts/smoke.sh)
 make e2e        # the same in a browser (Playwright; downloads Chromium on first run)
 make eval       # evaluation set against the real Claude API (needs ANTHROPIC_API_KEY)

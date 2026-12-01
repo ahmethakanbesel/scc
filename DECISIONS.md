@@ -614,8 +614,11 @@ out of the API means one translation surface, and codes are stable for tests and
 **Alternatives.** English-only UI (rejected: the primary users work in Turkish). Translating on the
 server with `Accept-Language` (two places to translate, and cached responses vary by language).
 
-**Consequences.** A lint rule (`@intlify/eslint-plugin-vue-i18n`, no raw text) and a CI key-parity check
-keep catalogs complete. Internal LLM retry messages stay in English; they are never shown to users.
+`@intlify/eslint-plugin-vue-i18n` for the raw-text rule (it would bring in ESLint for one rule; Vue's
+own template parser does the same check in a short script).
+**Consequences.** `bun run lint` runs two checks: `web/scripts/check-raw-text.ts` rejects text nodes and
+user-facing attributes (`label`, `placeholder`, `title`, `aria-label`, …) that contain letters, and
+`web/scripts/check-i18n.ts` fails when a key exists in one catalog but not the other. Internal LLM retry messages stay in English; they are never shown to users.
 Layouts use logical CSS properties so a right-to-left language remains possible.
 
 ## 34. Incoming endpoints: authenticated, bounded, idempotent

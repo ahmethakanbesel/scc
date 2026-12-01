@@ -289,7 +289,7 @@ provider and shows delivery status live.
 ## F18. Internationalized frontend
 
 - [ ] Every UI string lives in message catalogs (`web/src/i18n/locales/en.json`, `tr.json`); none is
-      hard-coded in components. A lint rule rejects raw text in templates.
+      hard-coded in components. A lint check (`web/scripts/check-raw-text.ts`) rejects raw text in templates.
 - [ ] TR and EN ship complete; CI fails when a key exists in one catalog but not the other. Adding a UI
       language means adding a catalog, no code change.
 - [ ] The UI language is a user preference (stored on the user, default from the browser, fallback EN)
