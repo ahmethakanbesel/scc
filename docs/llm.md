@@ -200,6 +200,12 @@ is set by `MOCKLLM_TOKEN_DELAY`.
 
 ## Evaluation
 
-`test/eval/` holds example briefs paired with the plan we expect (segment, channels, schedule,
-variants). `make test` runs them against the mock; `make eval` runs them against the real Claude when
-`ANTHROPIC_API_KEY` is set and reports the valid-output rate and how closely each plan matches.
+`test/eval/cases.json` holds example briefs in Turkish and English, each with the plan properties we
+expect: segment fields and values, channels, variant count and weights, discount, coupon, schedule,
+and whether something unsupported (a field we don't have, an instruction inside the brief) is reported.
+
+- `make test` runs the cases the mock LLM understands and requires every check to pass. This tests the
+  whole path (prompt, adapter, JSON Schema, rule checking, retries) without a key.
+- `make eval` runs every case against the real Claude API (`ANTHROPIC_API_KEY`; `LLM_MODEL_PLAN`
+  chooses the model). It logs the attempts and failed checks per case and fails when fewer than 80% of
+  the checks pass. A model or effort change is accepted only when this doesn't drop (DECISIONS.md, 35).

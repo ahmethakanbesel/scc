@@ -41,6 +41,7 @@ Index:
 34. [Incoming endpoints: authenticated, bounded, idempotent](#34-incoming-endpoints-authenticated-bounded-idempotent)
 35. [Claude Sonnet 5.5 for both calls, set per call](#35-claude-sonnet-55-for-both-calls-set-per-call)
 36. [Deliveries are admitted round robin across tenants](#36-deliveries-are-admitted-round-robin-across-tenants)
+37. [Event intake goes through Kafka](#37-event-intake-goes-through-kafka)
 
 ---
 
@@ -110,9 +111,9 @@ Campaigns and messages need transactions and row updates, which is Postgres's st
 - Contact details are copied into the sender's message rows, so message history keeps the address a
   message actually went to.
 - One more stateful service to run, seed and test.
-- **Event intake writes with ClickHouse async inserts** (`async_insert=1`, `wait_for_async_insert=1`).
-  ClickHouse buffers small writes into larger parts, so many small requests don't create many small
-  parts, and a 2xx still means the events are stored. The simulator also sends batches.
+- **Event intake goes through Kafka** (37): intake checks events and appends them to a topic, and
+  ClickHouse consumes the topic in batches. Without Kafka (`INGEST_MODE=direct`), intake writes with
+  ClickHouse async inserts (`async_insert=1`, `wait_for_async_insert=1`).
 
 ## 4. Segments are evaluated on demand
 
@@ -137,8 +138,8 @@ saved segments refreshed periodically (future work, useful for recurring campaig
 **Duplicate events.** A materialized view sees every insert before ReplacingMergeTree removes
 duplicates, so the feature table only holds aggregates that a repeated event can't change (`maxState`,
 `argMaxState`). Counts and sums (`total_orders`, `total_spent`) are read from a per-purchase table
-with `FINAL`, where a repeated `event_id` collapses to one row. Retried batches also carry an
-`insert_deduplication_token`. Found while comparing with Dittofeed, which counts with `uniqState`
+with `FINAL`, where a repeated `event_id` collapses to one row. This also makes Kafka's at-least-once
+delivery harmless (37). Found while comparing with Dittofeed, which counts with `uniqState`
 (docs/research/dittofeed-comparison.md).
 
 **Consequences.** Rule fields are limited to what the feature table holds; the same list is the allowed
@@ -613,12 +614,12 @@ safety nets.
 | Safety net | Event and consent intake (segmentation) | Provider callbacks (sender) | Unsubscribe links (api) |
 |---|---|---|---|
 | Authentication | Secret ingest key per tenant (`scc_ik_<id>_<secret>`), stored hashed in the api database and verified by segmentation through an internal endpoint with a 60 s cache. The tenant comes from the key, never from the body. A wrong key is 401, and failed attempts are rate limited | HMAC-SHA256 over `timestamp.body` (`SCC-Signature: t=…,v1=…`), compared in constant time, with a secret per provider | HMAC-signed token in the link (DECISIONS.md, 3) |
-| Replay | Repeated `event_id`s are harmless (duplicate-safe features). The request's `Idempotency-Key` is also the ClickHouse `insert_deduplication_token`, so a retried request can't insert twice | Signatures older than `CALLBACK_MAX_AGE` (5 min) are rejected; the provider event id is unique | Repeating an unsubscribe changes nothing |
+| Replay | Repeated `event_id`s are harmless (duplicate-safe features), so a retried request or a Kafka redelivery changes nothing. The producer is idempotent, so its own retries don't duplicate records | Signatures older than `CALLBACK_MAX_AGE` (5 min) are rejected; the provider event id is unique | Repeating an unsubscribe changes nothing |
 | Size | `INGEST_MAX_BODY_BYTES` (1 MB) checked again after decompression, `INGEST_MAX_BATCH` events, `INGEST_MAX_PROPERTIES` per event, string length limits | `CALLBACK_MAX_BODY_BYTES` (64 KB) | Fixed-size token |
 | Validation | OpenAPI middleware, then domain checks: known event types, numeric `customer_id`, timestamps. A timestamp more than `INGEST_FUTURE_CLAMP` (23 h) ahead is **clamped to now and counted**, not rejected; one older than `INGEST_MAX_EVENT_AGE` is dropped | OpenAPI middleware; statuses from a fixed set | Signature and fields |
 | Results | 200 with **one result per `event_id`**: `ok`, `drop` (with a reason code) or `retry` (not stored, resend the same event). A `retry` adds `Retry-After`. Duplicates inside one batch are counted | 2xx once stored; processing happens afterwards | A confirmation page with no customer details |
 | Rate limits | Request volume per key (GCRA in Valkey), 429 with `Retry-After` | Per provider | Per IP |
-| Back-pressure | A 2xx only after ClickHouse stored the events (async insert, wait on). Overloaded ClickHouse gives 503 with `Retry-After`; a breaker protects ClickHouse | Store, answer quickly, process from a queue | — |
+| Back-pressure | A 2xx only after Kafka acknowledged the events (`acks=all`). A slow or stopped ClickHouse only grows consumer lag; intake keeps answering. If Kafka can't take them, the events get `retry` | Store, answer quickly, process from a queue | — |
 | Ordering | — | Status only moves forward (`sent` < `delivered`; `failed` is final). An unknown message id is answered 200 and counted, so the provider stops retrying it | — |
 | Secrets and personal data | Credential-like keys are stripped from anything stored or logged; contact details are never logged | Same | No customer details on the page |
 
@@ -738,4 +739,57 @@ full capacity when a tenant is alone, and keeps a new tenant's first message wit
 - Metrics: `scc_feeder_admitted_total{channel}`, `scc_feeder_tenants_waiting{channel}` and
   `scc_admission_wait_seconds{channel}` (message created → admitted).
 - Future work: per-tenant send shares, previews, LLM calls and API rate limits; tenant weights.
+
+## 37. Event intake goes through Kafka
+
+**Decision.** Intake (`POST /v1/events`, `/v1/consent`) checks each event as before, then appends the
+accepted ones to Kafka and answers once the brokers acknowledged them (`acks=all`, idempotent
+producer). ClickHouse consumes the topics itself with its Kafka table engine and materialized views
+into `events` and `consent`; the feature views downstream are unchanged.
+
+| Topic | Key | Written by | Why separate |
+|---|---|---|---|
+| `scc.events` | `tenant:customer` | live intake (ingest keys) | The main lane |
+| `scc.events.historical` | `tenant:customer` | seed and backfills (internal token) | A bulk load can't delay live events |
+| `scc.consent` | `tenant:customer` | intake, opt-out jobs | Consent is small and must not wait behind events |
+
+- **Key** `tenant:customer`: one customer's events stay in order on one partition, and a tenant's load
+  spreads over partitions.
+- **Records** are JSON rows in the table's shape. The tenant is set by intake from the ingest key, never
+  taken from the caller's body.
+- **Bad records** don't stop consumption: the Kafka tables use `kafka_handle_error_mode = 'stream'`, and
+  a second view stores unparseable records in `ingest_errors` with topic, partition and offset.
+- **Topics** are created by the segmentation `migrate` command (`KAFKA_PARTITIONS`, 6 by default).
+- **`INGEST_MODE=direct`** keeps the earlier path (async inserts straight into ClickHouse) for running
+  without Kafka and for fast tests. Customer profile upserts always go direct: they are few and come
+  from the seed or an import.
+
+**Why.** At production scale intake must not depend on ClickHouse being fast at that moment, and more
+than one system will want the events. A log in front gives:
+- **Burst and outage absorption:** a traffic spike or a ClickHouse restart becomes consumer lag, not
+  errors or retries at every sender.
+- **Replay:** resetting a consumer group's offsets rebuilds tables after a bug or schema change.
+- **Several consumers:** real-time triggers or a warehouse export can read the same topic later without
+  touching intake.
+- **Ordering and isolation:** per-customer order through the key, and separate lanes for live and bulk
+  traffic.
+
+PostHog's ingestion works the same way (capture writes to `events_plugin_ingestion`, with overflow and
+historical topics, and ClickHouse reads its final topic with the Kafka engine).
+
+**Alternatives.** Direct async inserts (simpler; kept as `INGEST_MODE=direct`, but couples intake to
+ClickHouse). A Go consumer between Kafka and ClickHouse (more control over batching and dead letters,
+more code; the engine's error stream covers our needs). NATS JetStream (lighter to run; no native
+ClickHouse integration). Redpanda (Kafka API, one binary; a fine swap, Apache Kafka chosen as the
+reference implementation).
+
+**Consequences.**
+- A 2xx now means "durably in Kafka"; events are queryable in ClickHouse within about a second
+  (`kafka_flush_interval_ms`). Previews and snapshots don't need tighter freshness.
+- Kafka delivers at least once; duplicates are absorbed by `event_id` (4).
+- One more stateful service (single-node KRaft in Compose, no ZooKeeper).
+- Metrics: `scc_kafka_produce_duration_seconds`, `scc_kafka_produced_total{topic, result}`; consumer
+  lag is visible in ClickHouse's `system.kafka_consumers`.
+- Future work: an overflow lane for a tenant that floods intake (as PostHog does), and a dead-letter
+  replay tool.
 

@@ -78,8 +78,8 @@ smoke: ## Brief → sent messages against the running stack
 	./scripts/smoke.sh
 
 .PHONY: eval
-eval: ## LLM evaluation set against the real Claude API (needs ANTHROPIC_API_KEY)
-	go test -count=1 -tags eval ./test/eval/...
+eval: ## LLM evaluation set against the real Claude API (needs ANTHROPIC_API_KEY; LLM_MODEL_PLAN picks the model)
+	EVAL_REAL=1 go test -count=1 -v -run TestEvaluationSet ./test/eval/
 
 ##@ Stack
 

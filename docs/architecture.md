@@ -17,6 +17,8 @@ flowchart LR
     sender -- HTTP --> provider[mockprovider]
     provider -- callbacks --> sender
     simulator -- events --> segmentation
+    segmentation -- produce --> kafka[(Kafka)]
+    kafka -- Kafka engine --> ch
 
     api --- pgapi[(Postgres<br/>db: api)]
     sender --- pgsender[(Postgres<br/>db: sender + River)]
@@ -30,7 +32,7 @@ flowchart LR
 |---|---|---|---|
 | **api** | Sign-in, RBAC, campaigns, plan extraction and content generation, approval, settings, audit, live updates to the browser | Postgres `api`: users, roles, sessions, campaigns, content, settings, audit log, `llm_calls`, idempotency records | Browser (through Caddy) |
 | **sender** | Dispatches, scheduling, freezing and fan-out, delivery workers, retries, circuit breakers, rate limiting, quiet hours, delivery callbacks, stats | Postgres `sender`: dispatches, messages, attempts, callbacks, stats, River jobs | api, mockprovider (callbacks) |
-| **segmentation** | Catalog, rule checking, reach preview, frozen segments, event and consent intake | ClickHouse: customers, events, feature table, consent, snapshots | api, sender, simulator |
+| **segmentation** | Catalog, rule checking, reach preview, frozen segments, event and consent intake (appended to Kafka, consumed by ClickHouse) | ClickHouse: customers, events, feature table, consent, snapshots; Kafka topics `scc.events`, `scc.events.historical`, `scc.consent` | api, sender, simulator |
 | **mockprovider** | Imitates an SMS/email provider: faults, latency, 429, idempotency, callbacks | In memory | sender |
 | **mockllm** | Imitates the Claude Messages API, streaming included | Embedded scenarios | api |
 | **simulator** | Produces events and opt-outs for the demo | — | — |
