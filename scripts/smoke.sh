@@ -9,9 +9,21 @@ json() { python3 -c "import json,sys; d=json.load(sys.stdin); print($1)"; }
 
 curl -sf -c "$J" -X POST "$B/auth/login" -H 'Content-Type: application/json' \
   -d '{"email":"admin@example.com","password":"admin"}' >/dev/null
-# Quiet hours would hold messages at night; the smoke test shouldn't depend on the clock.
-curl -sf -b "$J" "$B/t/$T/settings" | python3 -c 'import json,sys; s=json.load(sys.stdin); s["quiet_hours_start"]=None; s["quiet_hours_end"]=None; print(json.dumps(s))' |
-  curl -sf -b "$J" -X PUT "$B/t/$T/settings" -H 'Content-Type: application/json' -d @- >/dev/null
+# Quiet hours would hold messages at night; the smoke test shouldn't depend on the clock. It turns them
+# off while it runs and puts the tenant's own quiet hours back when it exits.
+ORIG=$(mktemp)
+curl -sf -b "$J" "$B/t/$T/settings" >"$ORIG"
+quiet_hours() { # quiet_hours <file with the start and end to set>: saves them over the current settings
+  curl -sf -b "$J" "$B/t/$T/settings" |
+    python3 -c 'import json,sys; q=json.load(open(sys.argv[1])); s=json.load(sys.stdin); s["quiet_hours_start"]=q["quiet_hours_start"]; s["quiet_hours_end"]=q["quiet_hours_end"]; print(json.dumps(s))' "$1" |
+    curl -sf -b "$J" -X PUT "$B/t/$T/settings" -H 'Content-Type: application/json' -d @- >/dev/null
+}
+restore() { quiet_hours "$ORIG" || echo "could not restore quiet hours of $T" >&2; rm -f "$J" "$ORIG"; }
+trap restore EXIT
+OFF=$(mktemp)
+echo '{"quiet_hours_start":null,"quiet_hours_end":null}' >"$OFF"
+quiet_hours "$OFF"
+rm -f "$OFF"
 ID=$(curl -sf -b "$J" -X POST "$B/t/$T/campaigns" -H 'Content-Type: application/json' \
   -d '{"brief":"Son 30 günde sepetine ürün ekleyip alışveriş yapmayan İstanbul'"'"'daki kullanıcılara %30 indirim hatırlatması gönder. İki versiyon dene, yarı yarıya."}' | json 'd["id"]')
 echo "campaign $ID"

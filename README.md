@@ -53,8 +53,8 @@ make e2e        # the same in a browser (Playwright; downloads Chromium on first
 make eval       # evaluation set against the real Claude API (needs ANTHROPIC_API_KEY)
 ```
 
-`make smoke` turns off quiet hours for `acme-moda` so it doesn't depend on the time of day; set them
-again under Settings if you want to demo them afterwards.
+`make smoke` turns off quiet hours for `acme-moda` while it runs, so it doesn't depend on the time of
+day, and puts them back when it exits.
 
 ## Demo walkthrough
 
