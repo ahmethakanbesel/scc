@@ -15,7 +15,7 @@ import (
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
 
-	"github.com/ahmethakanbesel/smart-campaign-composer/internal/api/auth"
+	"github.com/ahmethakanbesel/smart-campaign-composer/internal/domain/auth"
 	"github.com/ahmethakanbesel/smart-campaign-composer/internal/domain/ingestkey"
 	seg "github.com/ahmethakanbesel/smart-campaign-composer/internal/gen/segmentationapi"
 	"github.com/ahmethakanbesel/smart-campaign-composer/internal/platform/internaltoken"

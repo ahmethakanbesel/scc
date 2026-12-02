@@ -8,7 +8,7 @@ import (
 	"fmt"
 	"os"
 
-	"github.com/ahmethakanbesel/smart-campaign-composer/internal/api"
+	"github.com/ahmethakanbesel/smart-campaign-composer/internal/app/api"
 	"github.com/ahmethakanbesel/smart-campaign-composer/internal/platform/config"
 	"github.com/ahmethakanbesel/smart-campaign-composer/internal/platform/run"
 )

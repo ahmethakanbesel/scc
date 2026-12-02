@@ -14,9 +14,11 @@ import (
 	"testing"
 	"time"
 
-	"github.com/ahmethakanbesel/smart-campaign-composer/internal/api/composer"
-	"github.com/ahmethakanbesel/smart-campaign-composer/internal/api/llm/anthropic"
+	service "github.com/ahmethakanbesel/smart-campaign-composer/internal/service/composer"
+
 	"github.com/ahmethakanbesel/smart-campaign-composer/internal/app/mockllm"
+	"github.com/ahmethakanbesel/smart-campaign-composer/internal/client/llm/anthropic"
+	"github.com/ahmethakanbesel/smart-campaign-composer/internal/domain/composer"
 	"github.com/ahmethakanbesel/smart-campaign-composer/internal/domain/segmentation"
 )
 
@@ -186,7 +188,7 @@ func TestEvaluationSet(t *testing.T) {
 		opts.APIKey, opts.BaseURL = "mock", mock.URL
 	}
 	cat := segmentation.New(segmentation.Limits{MaxDepth: 3, MaxConditions: 20, MaxInValues: 100, MaxAmount: 365}, []string{"tr", "en"})
-	comp, err := composer.New(anthropic.New(opts, time.Now), localRules{cat}, catalogFor(cat), composer.Config{
+	comp, err := service.New(anthropic.New(opts, time.Now), localRules{cat}, catalogFor(cat), service.Config{
 		PlanModel: model, PlanEffort: "medium", MaxTokens: 16000, MaxRetries: 2, MaxVariants: 10,
 	})
 	if err != nil {
@@ -200,7 +202,7 @@ func TestEvaluationSet(t *testing.T) {
 			continue
 		}
 		t.Run(c.Name, func(t *testing.T) {
-			res, err := comp.ExtractPlan(context.Background(), composer.PlanInput{
+			res, err := comp.ExtractPlan(context.Background(), service.PlanInput{
 				Brief: c.Brief, Now: now, Timezone: "Europe/Istanbul", AllowedChannels: []string{"sms", "email"}, EnabledLanguages: []string{"tr", "en"},
 			})
 			if err != nil {
@@ -226,7 +228,7 @@ func TestEvaluationSet(t *testing.T) {
 			judge("plan", res.Plan, c.Expect, res.Attempts)
 			plan := res.Plan
 			for _, r := range c.Revisions {
-				rev, err := comp.RevisePlan(context.Background(), composer.RevisePlanInput{
+				rev, err := comp.RevisePlan(context.Background(), service.RevisePlanInput{
 					Current: plan, Instruction: r.Instruction, Now: now, Timezone: "Europe/Istanbul",
 					AllowedChannels: []string{"sms", "email"}, EnabledLanguages: []string{"tr", "en"},
 				})

@@ -57,7 +57,7 @@ func New(ctx context.Context, cfg *Config, env run.Env) ([]run.Component, error)
 	store := repository.New(db, runner)
 
 	signer := internaltoken.New(cfg.AuthToken, time.Minute, now)
-	seg, err := segmentation.New(cfg.SegmentationURL, signer, env.Clients.Client("segmentation", cfg.ClientTimeout),
+	seg, err := segmentation.New(cfg.SegmentationURL, "sender", signer, env.Clients.Client("segmentation", cfg.ClientTimeout),
 		segmentation.Retry{Attempts: cfg.RetryAttempts, Base: cfg.RetryBaseDelay, Max: cfg.RetryMaxDelay})
 	if err != nil {
 		return nil, err

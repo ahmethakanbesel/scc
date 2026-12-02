@@ -11,7 +11,7 @@ import (
 	"slices"
 	"strings"
 
-	"github.com/ahmethakanbesel/smart-campaign-composer/internal/api"
+	"github.com/ahmethakanbesel/smart-campaign-composer/internal/app/api"
 	"github.com/ahmethakanbesel/smart-campaign-composer/internal/app/mockllm"
 	"github.com/ahmethakanbesel/smart-campaign-composer/internal/app/mockprovider"
 	"github.com/ahmethakanbesel/smart-campaign-composer/internal/app/seed"
