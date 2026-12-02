@@ -48,6 +48,8 @@ Index:
 41. [Channel fallback: one message per customer on the first channel that can reach them](#41-channel-fallback-one-message-per-customer-on-the-first-channel-that-can-reach-them)
 42. [Layer-first layout with shared area names](#42-layer-first-layout-with-shared-area-names)
 
+- [Working with AI: process and human decisions](#working-with-ai-process-and-human-decisions)
+
 ---
 
 ## 1. Go for the backend
@@ -976,4 +978,169 @@ layers are meant to show.
   `sender.Stats`, `composer.LLM`) or, when technical, to platform (`httpx.IdempotencyRecord`).
 - importas enforces the layer aliases, revive's `import-alias-naming` allows no other aliases (so a
   domain package can't be renamed), and depguard enforces the layer and area directions.
+
+---
+
+## Working with AI: process and human decisions
+
+How the project was decomposed, steered, challenged, and verified across the sessions in
+[`ai-sessions/`](ai-sessions/).
+
+### 1. Problem Decomposition
+
+- **Product → architecture → stack → docs → code:** When AI proposed a technology stack in the
+  initial session, it was redirected to finish product scope first (*"skip tech decisions for now, we
+  need to define feature set first"*;
+  [2026-11-30-1443](ai-sessions/transcripts/2026-11-30-1443-feature-lists-from-case-txt.md)).
+  `FEATURES.md`, `DECISIONS.md`, and `docs/*.md` were written and agreed before implementation began.
+- **Numbered decision batches:** Ambiguous requirements were broken into numbered question lists
+  (`#1`–`#19`), settled item by item, and only the remaining open areas (personalization fields,
+  RBAC, quiet hours, event ingestion) were drilled into separately.
+- **Service and layer boundaries:** The system was split into `api`, `sender`, and `segmentation`
+  (plus `mockprovider`, `mockllm`, `simulator`, `seed`, `web`), and Go packages were later refactored
+  into a uniform layer-first layout (`domain/`, `service/`, `repository/`, `httpapi/`, `client/`,
+  `app/`) in [2026-12-01-1149](ai-sessions/2026-12-01-1149-domain-service-repository-handler-directory-structure.txt)
+  and [decision 42](#42-layer-first-layout-with-shared-area-names).
+- **Per-feature layered plans and parallel subagents:** Complex additions such as channel fallback
+  started with a capability check followed by a layer-by-layer plan mapped to 7 atomic commits
+  ([2026-12-02-0930](ai-sessions/2026-12-02-0930-design-critique-channel-fallback-and-ui-fixes.txt)),
+  and UI critique findings were triaged into P0/P1/P2 slices. Independent research and mock work
+  (Google/Uber Go style guides, 5 visual directions, Dittofeed comparison, Nuxt UI reference
+  prototype) ran in parallel background subagents.
+- **Progress checkpoints:** Mid-build progress checks (*"how much percent have you completed"*,
+  *"continue with unsubscribe endpoint and ingest keys next then complete others one-by-one"*) kept
+  large implementation runs ordered and bounded.
+
+### 2. Prompting Strategy
+
+- **Primary requirements as ground truth:** The invitation summary (`case.txt`) was immediately
+  paired with the full specification artifact so AI could correct early assumptions (such as Python
+  or second-person approval), and the same spec was re-audited at the end
+  ([2026-12-02-1325](ai-sessions/2026-12-02-1325-requirements-check-real-api-key.txt)).
+- **External references over memory:** AI was directed to inspect primary sources before designing:
+  Google and Uber Go Style Guides, the Dittofeed repository/docs, PostHog's ingest webhook
+  implementation, and a commercial customer-360 dashboard layout reference.
+- **Persistent repository context:** Architectural rules, `depguard`/`importas`/`revive` boundaries,
+  RLS/tenancy invariants, Go error conventions, i18n rules, and the regression-test requirement
+  (*every bug fix needs a test that fails without the fix*) were codified in
+  [`CLAUDE.md`](CLAUDE.md) and this file so every new session inherited the same constraints.
+- **Explicit hard constraints:**
+  - *Stack & tooling:* no HTTP framework (`net/http` + `oapi-codegen` strict server +
+    `@hey-api/openapi-ts`), no `sqlc`/ORM (`pgx`), `bun` over npm, `golangci-lint`, distroless
+    multi-stage images, commit-hash binary versioning, and stage-aware env configuration
+    (`dev`/`test`/`prod`).
+  - *Security & privacy:* no customer PII sent to the LLM, no `tenant_id` in OpenAPI bodies,
+    Postgres RLS (`scc_app` vs `scc_owner`), parameterized ClickHouse SQL, and briefs isolated as
+    data inside XML tags.
+  - *Budget, hygiene & branding:* a `$0.50` spend cap for the live model benchmark, clean commit
+    messages (no scopes, `Co-authored-by`, or session links via `commitlint`/`lefthook`), no brand or
+    model names in the UI ([2026-12-01-1217](ai-sessions/2026-12-01-1217-impeccable-chart-polish.txt)),
+    and scratch prototypes kept uncommitted.
+
+### 3. Iterative Development
+
+- **Architecture and data ownership:** Evolved from an initial 2-service/Postgres-only draft,
+  through evaluating ClickHouse trade-offs, to 3 services (`api`, `sender`, `segmentation`) where
+  ClickHouse owns customer/event data and Postgres owns campaigns, dispatches, and delivery state
+  ([decisions 2–4](#2-three-services-plus-mocks)). Periodic segment refreshes were replaced by
+  on-demand queries over non-decaying per-user features plus frozen Roaring bitmap snapshots, and the
+  Dittofeed comparison caught duplicate-event inflation in the materialized view, leading to
+  `maxState`/`argMaxState` and `ReplacingMergeTree` + `FINAL`.
+- **Code layout:** When [2026-12-01-1149](ai-sessions/2026-12-01-1149-domain-service-repository-handler-directory-structure.txt)
+  exposed that `sender` handlers bypassed a use-case layer and called `pgstore` directly while
+  `Dispatch` leaked state fields, the codebase migrated from [decision 23](#23-package-layout-by-domain-concept-adapters-at-the-edges)
+  to [decision 42](#42-layer-first-layout-with-shared-area-names).
+- **Prompts and validation (`v1` → `v2` → `v3`):**
+  - *`v1` + live browser tests:* Caught `{{ coupon_code }}`/`{{ expiry_date }}` appearing in copy
+    when unset in the plan, and raw URLs/phone numbers passing checks; both were locked down in
+    `CheckPiece` ([2026-12-01-1156](ai-sessions/2026-12-01-1156-llm-integration-test-scenarios.txt)).
+  - *Düzce brief → `v2`:* A real Turkish brief (*"Düzcede son 1 ay içinde 250 lira ve üzeri..."*)
+    silently dropped the city and spend-window filters; this drove time-windowed spend (`within`),
+    free-text `city` with Turkish-aware folding ([decision 40](#40-city-is-free-text-matched-ignoring-case-and-accents)),
+    and blocking approval when `unsupported` is non-empty
+    ([2026-12-01-1223](ai-sessions/transcripts/2026-12-01-1223-duzce-sms-indirim-kuponu.md)).
+  - *Channel fallback → `v3`:* *"Telefon numarasi varsa SMS gonder yoksa eposta gonder..."* added
+    `channel_mode: all | first_available` across contracts, segmentation, fan-out, prompts, and UI
+    ([2026-12-02-0930](ai-sessions/2026-12-02-0930-design-critique-channel-fallback-and-ui-fixes.txt)).
+- **UI/UX:** Moved from 5 visual sketches → Nuxt UI 4 prototype → live app → chart & brand-name
+  fixes ([2026-12-01-1217](ai-sessions/2026-12-01-1217-impeccable-chart-polish.txt)) → retry UX
+  rework ([2026-12-01-1225](ai-sessions/2026-12-01-1225-failed-recipient-retry-in-campaign.txt)) →
+  post-critique fixes (22/40 audit: P0 approval recap, parsed streaming into piece cards, as-received
+  customer preview, and mobile drawer styling).
+
+### 4. Critical Review
+
+- **Rejected native structured outputs (`output_config.format`):** When AI proposed switching from
+  forced tool use to Claude's `output_config.format`, it was pushed back (*"we should not rely on
+  claude structured output, we should give our system prompt and json schema together and validate in
+  go side"*) to avoid provider lock-in and keep recursive rule schemas and `minimum`/`maxLength`
+  constraints ([decision 7](#7-llm-output-schema-in-the-prompt-checked-in-go)).
+- **Challenged keeping segmentation inside `api`:** AI initially recommended splitting only `sender`
+  to avoid extra services; this was challenged on the grounds that segmentation and event ingestion
+  are analytical workloads best isolated with ClickHouse
+  ([2026-11-30-1443](ai-sessions/transcripts/2026-11-30-1443-feature-lists-from-case-txt.md)).
+- **Trimmed over-engineered multi-layer rate limiting:** AI's multi-layer noisy-tenant proposal
+  (admission caps, per-tenant GCRA buckets, ClickHouse quotas, per-tenant API limits) was cut back to
+  round-robin delivery admission across tenants
+  ([decision 36](#36-deliveries-are-admitted-round-robin-across-tenants)).
+- **Stopped and redirected UI and scope sprawl:** Halted generation of 5 design sketches mid-flight
+  to inspect only 3 as single-page HTML/CSS mocks, challenged AI's `Claude` branding inside UI
+  strings ([2026-12-01-1217](ai-sessions/2026-12-01-1217-impeccable-chart-polish.txt)), scoped the
+  API outbox strictly to campaign launch (*"implement outbox only for launch"*;
+  [decision 39](#39-launch-hands-over-to-the-sender-through-an-outbox)), and caught missing `/export`
+  session artifacts and bloated `PRODUCT.md` copy
+  ([2026-12-01-1626](ai-sessions/2026-12-01-1626-readme-setup-and-case-study-review.txt)).
+- **Diagnosed broken retry UX and RLS permission failure:** Questioned why the failed-recipients UI
+  showed disabled retry controls and returned generic 500s; instead of merely relaxing `GRANT UPDATE`
+  on `created_at`, insisted on adding `queued_at` plus sorting retryable items first with a clear
+  "Retry all failed" flow
+  ([2026-12-01-1225](ai-sessions/2026-12-01-1225-failed-recipient-retry-in-campaign.txt)).
+
+### 5. Code Verification
+
+- **Unit, golden-file, and real-container integration tests (`make test`):** Go unit tests, golden
+  SQL + SQL-injection compiler tests, `goleak` goroutine leak checks, and `testcontainers-go`
+  integration tests against real Postgres, ClickHouse, Valkey, and Kafka (26 Go packages and 24/24
+  Vitest frontend tests verified in
+  [2026-12-01-1626](ai-sessions/2026-12-01-1626-readme-setup-and-case-study-review.txt), plus tests
+  added for later features). Bug fixes required a failing test before applying the fix (e.g.,
+  `Store.Retry` running as `scc_app`, `CheckPiece` rejecting unset campaign variables and URLs).
+- **Tenancy and static-analysis gates (`make lint`):** Postgres schema inspection tests checking
+  `information_schema` and `pg_policies` for RLS on every tenant table, cross-tenant leak tests per
+  store/endpoint, `golangci-lint v2` (`depguard`, `forbidigo`, `importas`, `revive`, `exhaustive`,
+  `gosec`, `errorlint`), `make config-docs`, and frontend typecheck + i18n key parity / raw-text
+  checks.
+- **Live Claude API benchmark and eval suite (`make eval`):** Measured Opus 5.5, Sonnet 5.5, and
+  Haiku 5.5 on plan + content tasks (`$0.045` total spend), then ran `test/eval/cases.json` against
+  both the mock LLM and real `claude-sonnet-5-5` (`171/171` checks passing across TR/EN briefs,
+  3-step revision chains, prompt-injection attempts, `within` spend windows, free-text cities, and
+  channel fallback;
+  [2026-12-01-1156](ai-sessions/2026-12-01-1156-llm-integration-test-scenarios.txt)).
+- **Clean-clone stack, browser automation, DB inspection, and CI:** Verified clean-clone setup
+  (`cp .env.example .env && docker compose up`), `make smoke`, `make e2e` (Playwright), live
+  browser walkthroughs in Dia/Chrome with GIF recordings (catching the `coupon_code` leak, chart
+  resize bug, and approval UX issues), direct SQL verification that `first_available` never wrote two
+  sent-path messages for one customer, and GitHub Actions CI (`test`, `lint`, `web`, Docker image
+  builds, and compose + Playwright smoke;
+  [2026-12-01-1856](ai-sessions/2026-12-01-1856-last-ci-run-failure.txt)).
+
+### 6. Human Decisions
+
+- **Model choice (Opus 5.5 rejected → Sonnet 5.5 chosen):** Despite AI recommending Opus 5.5 for
+  quality, the `$0.045` benchmark showed all three models passed 7/7 and 5/5 checks while Sonnet 5.5
+  was ~2× faster on plan extraction and ~60% cheaper ([decision 35](#35-claude-sonnet-55-for-both-calls-set-per-call)).
+- **Turkish suffixes (Option A + B rejected → Option A only):** Rejected AI's ~150-line suffix
+  filter engine (`{{ first_name | dative }}`) due to edge-case risks on foreign and common nouns;
+  chose banning suffixes after placeholders and instructing rephrasing ([decision 11](#11-personalization-with-a-small-part-of-liquid)).
+- **City targeting (81-province / world catalog rejected → free text):** Rejected maintaining a
+  closed city catalog in favor of normalized free text (`rule.Fold`) so arbitrary cities work
+  without bloating the prompt schema ([decision 40](#40-city-is-free-text-matched-ignoring-case-and-accents)).
+- **Scope vs. 7-day deadline trade-offs:** Explicitly included all four case bonuses plus RBAC,
+  quiet hours, natural-language revisions, and tenant-ready RLS isolation, while consciously cutting
+  second-person approval, `piiguard`, a custom Go job queue, Prometheus/Grafana hosting, and
+  unsubscribe outbox to protect core reliability.
+- **Visual and stack choices:** Rejected AI's top conceptual pick ("Press Proof") in favor of a
+  familiar customer-360 SaaS operations layout with neutral branding, and locked in Go `net/http` +
+  `oapi-codegen`, `pgx`, `goose`, `Valkey`, `Caddy`, and `Bun` based on licensing, binary size, and
+  maintainability trade-offs.
 
