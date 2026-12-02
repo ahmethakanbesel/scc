@@ -78,6 +78,22 @@ day, and puts them back when it exits.
 - **The email editor is very simple.** It offers bold, italic, underline and lists on one body.
   There are no templates, images, buttons, layout blocks or a preview of how the email looks in mail
   clients.
+- **Reads and writes share one connection per store.** This keeps the setup simple. A production
+  workload would split read and write clients, so each side can scale on its own:
+  - **Postgres:** each service opens one pool (`DATABASE_URL`). The heavy reads are the live
+    dashboard (counts recomputed from `messages` every second per open dashboard), message lists, CSV
+    export and the campaign list. They could use a second pool on read replicas. Writes, version
+    checks, River jobs and anything that must read its own write stay on the primary; row-level
+    security works the same on a replica.
+  - **ClickHouse:** segmentation already has separate reader and writer connections, but they are
+    two users on one server, split for safety (read-only, query limits), not for load. In production,
+    reach previews and rule queries would go to replicas, so they don't compete with event intake
+    from Kafka. Snapshot builds would stay on the writer.
+  - **Valkey:** one node holds the rate limiter, breakers, preview cache and live-update pub/sub. The
+    cache and pub/sub could move to their own instance; the limiter and breakers need a single
+    primary to stay exact.
+  - **Replica lag:** a count read on a replica can be a few seconds behind. The preview already
+    shows when it counted, and the audience is frozen at send time anyway.
 
 ## Architecture
 
