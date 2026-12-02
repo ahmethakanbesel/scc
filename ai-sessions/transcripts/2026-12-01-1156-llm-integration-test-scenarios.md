@@ -1011,6 +1011,10 @@ File created successfully at: /private/tmp/claude-501/-~-Code-case-studies-insid
 ```
 </details>
 
+## 👤 User (while Claude was working)
+
+test with turkish briefs also
+
 **🔧 Bash** — Summarize real-API eval results
 
 ```

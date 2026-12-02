@@ -6,8 +6,9 @@ redacted in every file.
 - **`*.txt`**: exported with Claude Code's `/export`. Tool calls are collapsed the way the terminal
   shows them.
 - **[`transcripts/`](transcripts/README.md)**: Markdown converted from the raw session files. These
-  are complete: they include tool inputs and results (shortened), the parts of long sessions that
-  `/export` leaves out after the context was compacted, and the subagents' sessions. Thinking, system
+  are complete: they include tool inputs and results (shortened), messages typed while Claude was
+  working, the parts of long sessions that `/export` leaves out after the context was compacted, and
+  the subagents' sessions. Thinking, system
   reminders and screenshots are left out.
 
 | Started (Istanbul) | Session | `/export` | Full transcript |
@@ -20,6 +21,8 @@ redacted in every file.
 | 2026-12-01 12:25 | Failed recipient retry | [txt](2026-12-01-1225-failed-recipient-retry-in-campaign.txt) | [md](transcripts/2026-12-01-1225-failed-recipient-retry-in-campaign.md) |
 | 2026-12-01 13:01 | Final check, architecture diagram | [txt](2026-12-01-1301-excalidraw-architecture-diagram-in-readme.txt) | [md](transcripts/2026-12-01-1301-excalidraw-architecture-diagram-in-readme.md) |
 | 2026-12-01 16:26 | README walkthrough, review, fixes and these exports | [txt](2026-12-01-1626-readme-setup-and-case-study-review.txt) | [md](transcripts/2026-12-01-1626-readme-setup-and-case-study-review.md) |
+| 2026-12-01 18:56 | A CI failure that was a download timeout, not the code | —² | [md](transcripts/2026-12-01-1856-last-ci-run-failure.md) |
+| 2026-12-02 09:30 | Design critique, channel fallback (SMS, otherwise email), UI fixes from the critique | [txt](2026-12-02-0930-design-critique-channel-fallback-and-ui-fixes.txt) | [md](transcripts/2026-12-02-0930-design-critique-channel-fallback-and-ui-fixes.md), 2 subagents |
 
 ¹ This session was compacted several times; `/export` only contains what came after the last
 compaction. The full transcript has all of it.

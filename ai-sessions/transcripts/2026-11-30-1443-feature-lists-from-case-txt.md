@@ -5513,6 +5513,10 @@ The file ~/Code/case-studies/insider-smart-campaign-composer/docs/architecture.m
 ```
 </details>
 
+## 👤 User (while Claude was working)
+
+also the frontend should be i18n ready
+
 ## 🤖 Claude
 
 Got it: I'll also make the frontend i18n-ready, as its own commit after the tenancy one. Finishing the tenancy docs first.
@@ -8519,6 +8523,10 @@ DECISIONS.md          | 73 +++++++++++++++++++++++++++++++++++++++++++++++----
 74a3fbb docs: admit deliveries round robin across tenants
 ```
 </details>
+
+## 👤 User (while Claude was working)
+
+but we should have separate queues by job kind
 
 **🔧 Bash** — Read prototype shell, dashboard and badge
 

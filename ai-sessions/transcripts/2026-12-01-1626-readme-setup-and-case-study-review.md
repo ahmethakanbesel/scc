@@ -5480,3 +5480,182 @@ github handle: 7
 Shell cwd was reset to ~/Code/case-studies/insider-smart-campaign-composer
 ```
 </details>
+
+**🔧 Bash** — Rebuild ai-sessions with exports and transcripts
+
+```
+SP=/private/tmp/claude-501/-~-Code-case-studies-insider-smart-campaign-composer/c5db8601-71ad-4b56-960c-440efc1eef52/scratchpad && git rm -rq ai-sessions && rm -rf ai-sessions && python3 -I $SP/export_sessions.py ~/.claude/projects/-~-Code-case-studies-insider-smart-campaign-composer ai-sessions/transcripts >/dev/null && cp $SP/exports/*.txt ai-sessions/ && ls ai-sessions ai-sessions/transcripts | head -30
+```
+<details><summary>Result</summary>
+
+```
+ai-sessions:
+2026-11-30-1443-feature-lists-from-case-txt.txt
+2026-12-01-1149-domain-service-repository-handler-directory-structure.txt
+2026-12-01-1156-llm-integration-test-scenarios.txt
+2026-12-01-1217-impeccable-chart-polish.txt
+2026-12-01-1225-failed-recipient-retry-in-campaign.txt
+2026-12-01-1301-excalidraw-architecture-diagram-in-readme.txt
+2026-12-01-1626-readme-setup-and-case-study-review.txt
+transcripts
+
+ai-sessions/transcripts:
+2026-11-30-1443-feature-lists-from-case-txt.md
+2026-12-01-1149-domain-service-repository-handler-directory-structure.md
+2026-12-01-1156-llm-integration-test-scenarios.md
+2026-12-01-1217-impeccable-chart-polish.md
+2026-12-01-1223-duzce-sms-indirim-kuponu.md
+2026-12-01-1225-failed-recipient-retry-in-campaign.md
+2026-12-01-1301-excalidraw-architecture-diagram-in-readme.md
+2026-12-01-1626-readme-setup-and-case-study-review.md
+README.md
+subagents
+```
+</details>
+
+**🔧 Write**
+
+`~/Code/case-studies/insider-smart-campaign-composer/ai-sessions/README.md`
+```
+# AI sessions
+
+The Claude Code sessions used to build this project, oldest first. API keys and personal details are
+redacted in every file.
+
+- **`*.txt`**: exported with Claude Code's `/export`. Tool calls are collapsed the way the terminal
+  shows them.
+- **[`transcripts/`](transcripts/README.md)**: Markdown converted from the raw session files. These
+  are complete: they include tool inputs and results (shortened), the parts of long sessions that
+  `/export` leaves out after the context was compacted, and the subagents' sessions. Thinking, system
+  reminders and screenshots are left out.
+
+| Started (Istanbul) | Session | `/export` | Full transcript |
+|---|---|---|---|
+| 2026-11-30 14:43 | Feature lists from the case, design, architecture and the whole build | [txt](2026-11-30-1443-feature-lists-from-case-txt.txt)¹ | [md](transcripts/2026-11-30-1443-feature-lists-from-case-txt.md), 10 subagents |
+| 2026-12-01 11:49 | Domain, service, repository, handler directory structure | [txt](2026-12-01-1149-domain-service-repository-handler-directory-structure.txt) | [md](transcripts/2026-12-01-1149-domain-service-repository-handler-directory-structure.md) |
+| 2026-12-01 11:56 | LLM integrat
+… [1321 more characters]
+```
+<details><summary>Result</summary>
+
+```
+File created successfully at: ~/Code/case-studies/insider-smart-campaign-composer/ai-sessions/README.md (file state is current in your context — no need to Read it back)
+```
+</details>
+
+## 🤖 Claude
+
+Final leak scan of the whole folder (counts only), then commit and push:
+
+**🔧 Bash** — Final redaction pass and leak counts over ai-sessions
+
+```
+SP=/private/tmp/claude-501/-~-Code-case-studies-insider-smart-campaign-composer/c5db8601-71ad-4b56-960c-440efc1eef52/scratchpad && python3 -I $SP/redact_exports.py ~/.claude/projects/-~-Code-case-studies-insider-smart-campaign-composer $(find ai-sessions -name '*.md' -o -name '*.txt') | awk '{r+=$2; l+=$4} END {print "replaced now:", r, "key fragments left:", l}'; echo "email: $(grep -rciE 'ahmethakan\\?\.besel' ai-sessions | awk -F: '{s+=$2}END{print s}') name: $(grep -rc 'Mir''ay' ai-sessions | awk -F: '{s+=$2}END{print s}') home: $(grep -rc '~' ai-sessions | awk -F: '{s+=$2}END{print s}')"; du -sh ai-sessions
+```
+<details><summary>Result</summary>
+
+```
+replaced now: 11 key fragments left: 0
+grep: skips ~/Library/Containers and ~/Library/Group Containers (data from other apps). To search one, give its path.
+email: 1 name: 0 home: 0
+3,5M	ai-sessions
+```
+</details>
+
+## 🤖 Claude
+
+One email hit is left. Locating it, masked:
+
+**🔧 Bash** — Locate remaining email hit masked
+
+```
+grep -rnoiE '.{0,50}ahmethakan\\?\.besel.{0,30}' ai-sessions | sed -E 's/ahmethakan\\?\.besel[^ "]*/<EMAIL>/I' | cut -c1-220
+```
+<details><summary>Result</summary>
+
+```
+ai-sessions/transcripts/2026-12-01-1301-excalidraw-architecture-diagram-in-readme.md:863:PI_KEY=[^ $]+' -- ':!vendor' | head; git grep -n "<EMAIL>" -- ':!vendor' | hea
+```
+</details>
+
+## 🤖 Claude
+
+It's a grep pattern from an earlier session that contains the first half of your email. Redacting every form of it:
+
+**🔧 Bash** — Redact remaining email form and stage ai-sessions
+
+```
+find ai-sessions -type f \( -name '*.md' -o -name '*.txt' \) -exec perl -pi -e 's/ahmethakan\\?\.besel(\\?\@gmail\\?\.com)?/<redacted-email>/gi' {} + && echo "email: $(grep -rciE 'ahmethakan\\?\.besel' ai-sessions | awk -F: '{s+=$2}END{print s}')"; git add ai-sessions && git status --short | head -5; git diff --cached --stat | tail -1
+```
+<details><summary>Result</summary>
+
+```
+email: 0
+A  ai-sessions/2026-11-30-1443-feature-lists-from-case-txt.txt
+A  ai-sessions/2026-12-01-1149-domain-service-repository-handler-directory-structure.txt
+A  ai-sessions/2026-12-01-1156-llm-integration-test-scenarios.txt
+A  ai-sessions/2026-12-01-1217-impeccable-chart-polish.txt
+A  ai-sessions/2026-12-01-1225-failed-recipient-retry-in-campaign.txt
+ 27 files changed, 8289 insertions(+), 34 deletions(-)
+```
+</details>
+
+**🔧 Bash** — Commit and push ai-sessions update
+
+```
+git commit -q -m "docs: add /export session files next to full transcripts" >/dev/null 2>&1; git log --oneline -1 && git push origin main 2>&1 | tail -1 && git status -sb | head -1
+```
+<details><summary>Result</summary>
+
+```
+1419f9c docs: add /export session files next to full transcripts
+   0bb3598..1419f9c  main -> main
+## main...origin/main
+```
+</details>
+
+## 🤖 Claude
+
+I exported 7 of the 8 sessions with the real `/export` command, redacted them, and pushed them (`1419f9c`). One session wouldn't export, and the main build session's export is incomplete.
+
+**How I ran it:** `/export` refuses to run in Claude Code's non-interactive mode, so I opened each session in the normal terminal app through `expect` and typed `/export <file>` there. Each session was opened as a throwaway copy, so your originals are unchanged. No copies were left behind except one from a failed first attempt, which I deleted.
+
+**What's in `ai-sessions/`:**
+- **7 `/export` `.txt` files**, one per session, and a README that indexes everything.
+- **`transcripts/`**: my Markdown versions, kept because `/export` misses two things:
+  - The main build session (30 Nov – 1 Dec) was compacted, so its `/export` only has the work after the last compaction. The feature planning and early decisions only appear in the transcript.
+  - `/export` doesn't cover subagents; there were 10.
+- **No `/export` for `993d29c6`** (the Düzce brief session). It wouldn't open, probably because it's still running in another terminal (a `claude` process from 12:17). Its Markdown transcript is in the repo. If you want the `.txt` too, run `/export ai-sessions/2026-12-01-1223-duzce-sms-indirim-kuponu.txt` in that terminal and I'll redact and add it.
+
+**Redaction:** API keys are replaced even where `/export` had wrapped them across lines. I did this without printing them; a request that would have shown a key on screen was blocked. Your email, the recruiter's name and your home path are also replaced. A final scan of every file found none left. The only remaining mention of you is the public GitHub handle in the Go module path.
+
+**Two things you should know:**
+- The earlier commit `d4dd8f3`, already on GitHub, contains the first half of your email inside a grep command from an older session. The full email isn't there, and your full email is already public as the author of every commit. Removing it from history would mean rewriting history and force-pushing `main`, so I left it. Tell me if you want that done.
+- Please revoke the API key you pasted earlier. It's out of the repo but still unredacted in your local session files.
+
+## 👤 User
+
+commit and push
+
+**🔧 Bash** — Check for uncommitted changes and sync state
+
+```
+git status --short; git fetch -q origin && git status -sb | head -1
+```
+<details><summary>Result</summary>
+
+```
+?? .impeccable/
+?? prototypes/
+## main...origin/main
+```
+</details>
+
+## 🤖 Claude
+
+I didn't commit or push anything, because there's nothing new: `main` already matches GitHub, and the only uncommitted items are the two folders I left out on purpose:
+
+- **`.impeccable/`**: the design tool's working files. They include screenshots of Insider's real product, which I'd keep out of a public repo you're sending to Insider.
+- **`prototypes/insider-reference/`**: the UI mock modelled on Insider's product.
+
+If you want them in the repo, I can commit and push them. I'd skip the screenshots and the prototype's `node_modules`, or include everything if you prefer. Otherwise I can add both folders to `.gitignore` so they stop showing up as uncommitted.

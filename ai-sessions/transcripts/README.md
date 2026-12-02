@@ -15,3 +15,5 @@ personal details are redacted.
 | 2026-12-01 12:25 | [Failed recipient retry in campaign](2026-12-01-1225-failed-recipient-retry-in-campaign.md) |  |
 | 2026-12-01 13:01 | [Excalidraw architecture diagram in README](2026-12-01-1301-excalidraw-architecture-diagram-in-readme.md) |  |
 | 2026-12-01 16:26 | [README setup and case study review](2026-12-01-1626-readme-setup-and-case-study-review.md) |  |
+| 2026-12-01 18:56 | [Last CI run failure](2026-12-01-1856-last-ci-run-failure.md) |  |
+| 2026-12-02 09:30 | [Design critique, channel fallback and UI fixes](2026-12-02-0930-design-critique-channel-fallback-and-ui-fixes.md) | 2 |

@@ -1210,6 +1210,10 @@ web/src/i18n/locales/en.json | 25 +++++++++++++++++--------
 ```
 </details>
 
+## 👤 User (while Claude was working)
+
+also apply the fix #2
+
 ## 🤖 Claude
 
 Got it — I'll do the backend `queued_at` fix too, after finishing the UI. First, checking the locale rewrite didn't reformat anything.
