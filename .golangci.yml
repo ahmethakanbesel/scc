@@ -61,7 +61,6 @@ linters:
             - "**/internal/domain/**"
             - "**/internal/service/**"
             - "**/internal/api/*/**"
-            - "**/internal/sender/*/**"
             - "!**/pgstore/**"
             - "!**/chstore/**"
             - "!**/httpapi/**"
@@ -94,10 +93,22 @@ linters:
               desc: services never import each other
             - pkg: github.com/ahmethakanbesel/smart-campaign-composer/internal/httpapi/v1/segmentation
               desc: services never import each other
-            - pkg: github.com/ahmethakanbesel/smart-campaign-composer/internal/sender
+            - pkg: github.com/ahmethakanbesel/smart-campaign-composer/internal/domain/sender
+              desc: services never import each other
+            - pkg: github.com/ahmethakanbesel/smart-campaign-composer/internal/service/sender
+              desc: services never import each other
+            - pkg: github.com/ahmethakanbesel/smart-campaign-composer/internal/repository/sender
+              desc: services never import each other
+            - pkg: github.com/ahmethakanbesel/smart-campaign-composer/internal/httpapi/v1/sender
               desc: services never import each other
         sender:
-          files: ["**/internal/sender/**"]
+          files:
+            - "**/internal/domain/sender/**"
+            - "**/internal/service/sender/**"
+            - "**/internal/repository/sender/**"
+            - "**/internal/repository/schema/sender/**"
+            - "**/internal/httpapi/v1/sender/**"
+            - "**/internal/app/sender/**"
           deny:
             - pkg: github.com/ahmethakanbesel/smart-campaign-composer/internal/domain/segmentation
               desc: services never import each other
@@ -120,7 +131,13 @@ linters:
           deny:
             - pkg: github.com/ahmethakanbesel/smart-campaign-composer/internal/api
               desc: services never import each other
-            - pkg: github.com/ahmethakanbesel/smart-campaign-composer/internal/sender
+            - pkg: github.com/ahmethakanbesel/smart-campaign-composer/internal/domain/sender
+              desc: services never import each other
+            - pkg: github.com/ahmethakanbesel/smart-campaign-composer/internal/service/sender
+              desc: services never import each other
+            - pkg: github.com/ahmethakanbesel/smart-campaign-composer/internal/repository/sender
+              desc: services never import each other
+            - pkg: github.com/ahmethakanbesel/smart-campaign-composer/internal/httpapi/v1/sender
               desc: services never import each other
         # Layers (DECISIONS.md, 42): the domain depends on nothing outward; use cases only on the domain;
         # storage never on the use cases (the wiring checks it implements their interfaces).
@@ -145,7 +162,8 @@ linters:
             - pkg: github.com/ahmethakanbesel/smart-campaign-composer/internal/app
               desc: use cases don't depend on wiring
         repository-layer:
-          files: ["**/internal/repository/**"]
+          # Integration tests may drive a use case against real storage.
+          files: ["**/internal/repository/**", "!$test"]
           deny:
             - pkg: github.com/ahmethakanbesel/smart-campaign-composer/internal/service
               desc: storage implements the use cases' interfaces without importing them
@@ -163,7 +181,7 @@ linters:
           deny:
             - pkg: github.com/ahmethakanbesel/smart-campaign-composer/internal/api
               desc: platform holds no domain rules
-            - pkg: github.com/ahmethakanbesel/smart-campaign-composer/internal/sender
+            - pkg: github.com/ahmethakanbesel/smart-campaign-composer/internal/domain/sender
               desc: platform holds no domain rules
             - pkg: github.com/ahmethakanbesel/smart-campaign-composer/internal/domain/segmentation
               desc: platform holds no domain rules
@@ -190,7 +208,7 @@ linters:
       # Places that check access before vouching for a tenant: the api's tenant middleware (URL slug
       # plus membership), the seed command, the api's and sender's job workers and the feeder (tenant from the job),
       # and provider callbacks (tenant from a reference we signed).
-      - path: ^internal/api/httpapi/(server|unsubscribe|ingestkeys)\.go$|^internal/app/seed/|^internal/sender/httpapi/|^internal/sender/workers\.go$|^internal/api/workers\.go$|^internal/sender/feeder/|^internal/app/simulator/|^internal/api/retention\.go$
+      - path: ^internal/api/httpapi/(server|unsubscribe|ingestkeys)\.go$|^internal/app/seed/|^internal/httpapi/v1/sender/|^internal/app/sender/workers\.go$|^internal/api/workers\.go$|^internal/service/sender/feeder\.go$|^internal/app/simulator/|^internal/api/retention\.go$
         linters: [forbidigo]
         text: tenant\.Trusted
       # Wiring: cmd, each binary's root files (internal/app/<binary>/, and the api, sender and

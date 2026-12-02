@@ -16,9 +16,9 @@ import (
 	"github.com/ahmethakanbesel/smart-campaign-composer/internal/app/mockprovider"
 	"github.com/ahmethakanbesel/smart-campaign-composer/internal/app/seed"
 	"github.com/ahmethakanbesel/smart-campaign-composer/internal/app/segmentation"
+	"github.com/ahmethakanbesel/smart-campaign-composer/internal/app/sender"
 	"github.com/ahmethakanbesel/smart-campaign-composer/internal/app/simulator"
 	"github.com/ahmethakanbesel/smart-campaign-composer/internal/platform/config"
-	"github.com/ahmethakanbesel/smart-campaign-composer/internal/sender"
 )
 
 type service struct {

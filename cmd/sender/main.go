@@ -8,9 +8,9 @@ import (
 	"fmt"
 	"os"
 
+	"github.com/ahmethakanbesel/smart-campaign-composer/internal/app/sender"
 	"github.com/ahmethakanbesel/smart-campaign-composer/internal/platform/config"
 	"github.com/ahmethakanbesel/smart-campaign-composer/internal/platform/run"
-	"github.com/ahmethakanbesel/smart-campaign-composer/internal/sender"
 )
 
 func main() {
