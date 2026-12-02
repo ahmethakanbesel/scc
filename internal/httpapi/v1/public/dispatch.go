@@ -192,9 +192,10 @@ func (s *Server) ListMessages(ctx context.Context, req api.ListMessagesRequestOb
 	return out, nil
 }
 
-// ExportFailed returns failed and dead messages as CSV. Contacts are not included.
+// ExportFailed returns failed and dead messages as CSV and writes the export to the audit log. Contacts
+// are not included.
 func (s *Server) ExportFailed(ctx context.Context, req api.ExportFailedRequestObject) (api.ExportFailedResponseObject, error) {
-	_, _, id, err := s.launched(ctx, req.CampaignId, auth.ReadCampaigns)
+	t, a, id, err := s.launched(ctx, req.CampaignId, auth.ReadCampaigns)
 	if err != nil {
 		return nil, err
 	}
@@ -202,6 +203,7 @@ func (s *Server) ExportFailed(ctx context.Context, req api.ExportFailedRequestOb
 	w := csv.NewWriter(&buf)
 	_ = w.Write([]string{"message_id", "customer_id", "channel", "language", "variant", "status", "attempts", "last_error", "updated_at"})
 	var after *uuid.UUID
+	rows := 0
 	for {
 		msgs, err := s.sender.Messages(ctx, id, []string{"failed", "dead"}, after, 1000)
 		if err != nil {
@@ -215,6 +217,7 @@ func (s *Server) ExportFailed(ctx context.Context, req api.ExportFailedRequestOb
 			_ = w.Write([]string{m.Id.String(), strconv.FormatUint(m.CustomerId, 10), m.Channel, m.Language, m.Variant,
 				string(m.Status), strconv.Itoa(m.Attempts), lastErr, m.UpdatedAt.Format(time.RFC3339)})
 		}
+		rows += len(msgs)
 		if len(msgs) < 1000 {
 			break
 		}
@@ -222,6 +225,7 @@ func (s *Server) ExportFailed(ctx context.Context, req api.ExportFailedRequestOb
 		after = &last
 	}
 	w.Flush()
+	s.audit.Record(ctx, t, a.UserID, "messages.exported", "campaign", req.CampaignId.String(), map[string]any{"rows": rows})
 	return api.ExportFailed200TextcsvResponse{Body: &buf, ContentLength: int64(buf.Len())}, nil
 }
 

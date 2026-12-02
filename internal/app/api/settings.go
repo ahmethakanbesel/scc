@@ -11,6 +11,6 @@ var _ service.Store = (*repository.Store)(nil)
 
 func newSettingsStore(db *pg.DB) *repository.Store { return repository.NewStore(db) }
 
-func settingsHandlers(store *repository.Store) httpapi.SettingsHandlers {
-	return httpapi.NewSettingsHandlers(service.NewService(store))
+func settingsHandlers(store *repository.Store, audit service.Auditor) httpapi.SettingsHandlers {
+	return httpapi.NewSettingsHandlers(service.NewService(store, audit))
 }

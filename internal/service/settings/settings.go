@@ -22,10 +22,16 @@ type Store interface {
 // Service reads and changes settings.
 type Service struct {
 	store Store
+	audit Auditor
 }
 
-// NewService returns the service.
-func NewService(store Store) *Service { return &Service{store: store} }
+// Auditor records who changed what.
+type Auditor interface {
+	Record(ctx context.Context, t tenant.ID, actor uuid.UUID, action, targetType, targetID string, details map[string]any)
+}
+
+// NewService returns the settings use cases. Every change is written to the audit log.
+func NewService(store Store, audit Auditor) *Service { return &Service{store: store, audit: audit} }
 
 // Get returns the tenant's settings.
 func (s *Service) Get(ctx context.Context, t tenant.ID) (settings.Settings, error) {
@@ -40,5 +46,22 @@ func (s *Service) Update(ctx context.Context, t tenant.ID, m auth.Membership, by
 	if err := next.Validate(); err != nil {
 		return settings.Settings{}, err
 	}
-	return s.store.Save(ctx, t, next, by)
+	before, err := s.store.Get(ctx, t)
+	if err != nil {
+		return settings.Settings{}, err
+	}
+	saved, err := s.store.Save(ctx, t, next, by)
+	if err != nil {
+		return settings.Settings{}, err
+	}
+	s.audit.Record(ctx, t, by, "settings.updated", "settings", t.String(), map[string]any{"before": audited(before), "after": audited(saved)})
+	return saved, nil
+}
+
+// audited is what the audit log keeps of the settings: every value a change can touch.
+func audited(st settings.Settings) map[string]any {
+	return map[string]any{
+		"languages": st.Languages, "fallback_language": st.Fallback, "timezone": st.Timezone,
+		"quiet_hours_start": st.QuietStart, "quiet_hours_end": st.QuietEnd,
+	}
 }

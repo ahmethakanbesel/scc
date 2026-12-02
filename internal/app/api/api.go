@@ -79,7 +79,7 @@ func New(ctx context.Context, cfg *Config, env run.Env) ([]run.Component, error)
 	srv := httpapi.New(httpapi.Handlers{
 		Auth:      authHandlers(db, cfg.SessionTTL, now),
 		Campaigns: httpapi.NewCampaignHandlers(campaigns, audit),
-		Settings:  settingsHandlers(settingsStore),
+		Settings:  settingsHandlers(settingsStore, audit),
 		Keys:      httpapi.NewKeyHandlers(keys),
 	}, seg, senderClient, newIdempotency(db, cfg.IdempotencyTTL, now, env), httpapi.NewMetrics(env.Registry), httpapi.Options{
 		CookieSecure: cfg.CookieSecure, AllowScenario: env.Stage != config.Prod,
