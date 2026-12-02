@@ -17,12 +17,11 @@ import (
 	"github.com/ahmethakanbesel/smart-campaign-composer/internal/domain/campaign"
 	"github.com/ahmethakanbesel/smart-campaign-composer/internal/platform/httpx"
 	"github.com/ahmethakanbesel/smart-campaign-composer/internal/platform/tenant"
-	repository "github.com/ahmethakanbesel/smart-campaign-composer/internal/repository/idempotency"
 )
 
 // IdempotencyStore keeps Idempotency-Key records.
 type IdempotencyStore interface {
-	Begin(ctx context.Context, t tenant.ID, key string, user uuid.UUID, route, hash string, now time.Time, ttl time.Duration) (*repository.Recorded, error)
+	Begin(ctx context.Context, t tenant.ID, key string, user uuid.UUID, route, hash string, now time.Time, ttl time.Duration) (*httpx.IdempotencyRecord, error)
 	Finish(ctx context.Context, t tenant.ID, key string, status int, body []byte) error
 	Release(ctx context.Context, t tenant.ID, key string) error
 }

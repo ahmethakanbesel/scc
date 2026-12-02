@@ -6,6 +6,7 @@ import (
 
 	"github.com/google/uuid"
 
+	"github.com/ahmethakanbesel/smart-campaign-composer/internal/platform/httpx"
 	"github.com/ahmethakanbesel/smart-campaign-composer/internal/platform/pg"
 	"github.com/ahmethakanbesel/smart-campaign-composer/internal/platform/tenant"
 )
@@ -16,17 +17,10 @@ type Store struct{ db *pg.DB }
 // NewStore returns the store.
 func NewStore(db *pg.DB) *Store { return &Store{db: db} }
 
-// Recorded is a stored request.
-type Recorded struct {
-	RequestHash string
-	Status      int // 0 while the first request is still running
-	Response    []byte
-}
-
 // Begin claims key for a request. It returns nil when the claim is new; otherwise the earlier record.
 // Expired records are replaced.
-func (s *Store) Begin(ctx context.Context, t tenant.ID, key string, user uuid.UUID, route, hash string, now time.Time, ttl time.Duration) (*Recorded, error) {
-	var rec *Recorded
+func (s *Store) Begin(ctx context.Context, t tenant.ID, key string, user uuid.UUID, route, hash string, now time.Time, ttl time.Duration) (*httpx.IdempotencyRecord, error) {
+	var rec *httpx.IdempotencyRecord
 	err := s.db.InTenant(ctx, t, func(tx pg.Tx) error {
 		if _, err := tx.Exec(ctx, `DELETE FROM idempotency_keys WHERE key = $1 AND expires_at < $2`, key, now); err != nil {
 			return err
@@ -36,7 +30,7 @@ func (s *Store) Begin(ctx context.Context, t tenant.ID, key string, user uuid.UU
 		if err != nil || tag.RowsAffected() == 1 {
 			return err
 		}
-		var r Recorded
+		var r httpx.IdempotencyRecord
 		var status *int
 		if err := tx.QueryRow(ctx, `SELECT request_hash, status_code, response FROM idempotency_keys WHERE key = $1`, key).
 			Scan(&r.RequestHash, &status, &r.Response); err != nil {

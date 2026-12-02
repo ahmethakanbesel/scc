@@ -14,6 +14,7 @@ linters:
     - exhaustive
     - forbidigo
     - gocritic
+    - importas
     - intrange
     - misspell
     - nilerr
@@ -27,6 +28,19 @@ linters:
     - unparam
     - usestdlibvars
   settings:
+    # Import names (DECISIONS.md, 42): a domain package keeps its own name; the other layers are
+    # named by the layer, never by the area, so one file imports at most one package per layer.
+    importas:
+      no-unaliased: true
+      alias:
+        - pkg: github.com/ahmethakanbesel/smart-campaign-composer/internal/service/\w+
+          alias: service
+        - pkg: github.com/ahmethakanbesel/smart-campaign-composer/internal/repository/schema/\w+
+          alias: schema
+        - pkg: github.com/ahmethakanbesel/smart-campaign-composer/internal/repository/\w+
+          alias: repository
+        - pkg: github.com/ahmethakanbesel/smart-campaign-composer/internal/httpapi/v1/\w+
+          alias: httpapi
     exhaustive:
       default-signifies-exhaustive: true
     sloglint:
@@ -41,6 +55,11 @@ linters:
         - name: indent-error-flow
         - name: unused-parameter
           disabled: true
+        # Only the layer names and a few names for generated and external packages may be import
+        # aliases; a domain package is never renamed (DECISIONS.md, 42).
+        - name: import-alias-naming
+          arguments:
+            - allowRegex: "^(service|repository|schema|httpapi|api|seg|snd|xhtml|sdk)$"
     forbidigo:
       analyze-types: true
       forbid:
@@ -247,6 +266,24 @@ linters:
               desc: use cases don't depend on HTTP
             - pkg: github.com/ahmethakanbesel/smart-campaign-composer/internal/app
               desc: use cases don't depend on wiring
+        httpapi-layer:
+          files: ["**/internal/httpapi/**", "!$test"]
+          deny:
+            - pkg: github.com/ahmethakanbesel/smart-campaign-composer/internal/repository
+              desc: handlers reach storage through the use cases
+            - pkg: github.com/ahmethakanbesel/smart-campaign-composer/internal/app
+              desc: handlers don't depend on wiring
+        client-layer:
+          files: ["**/internal/client/**", "!$test"]
+          deny:
+            - pkg: github.com/ahmethakanbesel/smart-campaign-composer/internal/service
+              desc: clients implement the use cases' interfaces without importing them
+            - pkg: github.com/ahmethakanbesel/smart-campaign-composer/internal/repository
+              desc: clients don't depend on storage
+            - pkg: github.com/ahmethakanbesel/smart-campaign-composer/internal/httpapi
+              desc: clients don't depend on handlers
+            - pkg: github.com/ahmethakanbesel/smart-campaign-composer/internal/app
+              desc: clients don't depend on wiring
         repository-layer:
           # Integration tests may drive a use case against real storage.
           files: ["**/internal/repository/**", "!$test"]
