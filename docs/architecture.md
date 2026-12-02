@@ -257,59 +257,101 @@ flowchart LR
 
 ## Code layout
 
+`internal/` is split by layer, then by area (DECISIONS.md, 42). The areas are `segmentation`, `sender`,
+and the api binary's `auth`, `campaign`, `composer`, `ingestkey` and `settings`; every layer's package
+is named after its area.
+
 ```
 cmd/<binary>/main.go          # run() error; the only place that exits
 contracts/*.yaml              # OpenAPI contracts between services and with the browser
 prompts/<id>/v<n>/            # versioned prompts, built into the binary
 internal/
   gen/<name>api/              # generated: strict servers, Go clients, models
-  platform/                   # technical building blocks (config, logging, httpx, pg, ch, valkey,
-                              #   jobs, retry, breaker, buildinfo, migrate, llmjson)
-  domain/                     # formats shared by more than one binary:
-    personalize/  emailhtml/  unsubscribe/  ingestkey/
-  api/                        # user, auth, campaign, composer, llm/{anthropic,recorder}, settings,
-                              #   audit, live, segclient, senderclient, pgstore, httpapi
-  sender/                     # dispatch, fanout, message, delivery, quiethours, ratelimit, tracking,
-                              #   provider, segclient, pgstore, httpapi
-  segmentation/               # catalog, rule, audience, snapshot, ingest, chstore, httpapi
-  app/                        # a binary's own code and wiring
-    seed/  simulator/  mockprovider/  mockllm/
-test/eval/  test/integration/
+  platform/                   # technical building blocks (config, logging, httpx, pg, valkey, jobs,
+                              #   breaker, buildinfo, migrate, run, tenant, testinfra)
+  domain/                     # entities, value types and their rules; small files per concept
+    auth/ campaign/ composer/ ingestkey/ settings/ sender/ segmentation/
+    personalize/ emailhtml/ unsubscribe/          # formats shared by more than one binary
+  service/                    # use cases and the interfaces they need
+    auth/ campaign/ composer/ ingestkey/ settings/ sender/ segmentation/
+  repository/                 # storage
+    auth/ campaign/ ingestkey/ settings/ idempotency/ retention/      # api, Postgres
+    sender/                   # Postgres, the Valkey rate limiter
+    segmentation/             # ClickHouse, Kafka, the Valkey preview cache
+    schema/{api,sender,segmentation}/             # migrations and whole-database tests
+  httpapi/v1/                 # handlers, one package per contract
+    public/  sender/  segmentation/
+  client/                     # outbound adapters
+    segmentation/  sender/  provider/  llm/{anthropic,guard,recorder}/
+  app/                        # config, wiring, workers and Run, one package per binary
+    api/  sender/  segmentation/  seed/  simulator/  mockprovider/  mockllm/
+test/eval/
 build/                        # Dockerfiles, Caddyfile
 web/                          # Vue app (Bun); UI strings in src/i18n/locales/{en,tr}.json
 ```
 
-### Dependency rules (enforced by depguard)
+### Import names
 
-- Domain packages (`campaign`, `rule`, `snapshot`, `message`, …) import neither `pgx`, `clickhouse-go`,
-  `net/http`, generated code, nor the database client packages in `platform`.
-- Adapters (`pgstore`, `chstore`, `httpapi`, `*client`, `llm/*`) depend on domain packages, never the
-  other way round.
-- `api`, `sender` and `segmentation` never import each other. They share `platform`, `personalize` and
-  `gen`.
-- Only `httpapi` packages import generated servers; only `*client` adapters import generated clients.
-- `api/composer` imports nothing that carries customer data.
+A domain package is imported under its own name (`segmentation.Snapshot`, `campaign.Campaign`); the
+other layers under the layer's name, never the area's:
+
+```go
+import (
+	"github.com/ahmethakanbesel/smart-campaign-composer/internal/domain/segmentation"
+	httpapi "github.com/ahmethakanbesel/smart-campaign-composer/internal/httpapi/v1/segmentation"
+	repository "github.com/ahmethakanbesel/smart-campaign-composer/internal/repository/segmentation"
+	service "github.com/ahmethakanbesel/smart-campaign-composer/internal/service/segmentation"
+)
+```
+
+So a file imports at most one package per layer. `app/api` builds each area in its own file, and
+`httpapi/v1/public` embeds one handler set per area (`AuthHandlers`, `CampaignHandlers`,
+`SettingsHandlers`, `KeyHandlers`). Inside an area, the bare package name means the domain: in
+`service/segmentation`, `segmentation.Snapshot` is the domain type and `SnapshotService` the service's
+own.
+
+### Dependency rules (enforced by depguard, importas and revive)
+
+- `domain/` and `service/` import neither `pgx`, `clickhouse-go`, `net/http`, generated code, nor the
+  database client packages in `platform`.
+- The domain imports no other layer. `service/` imports only the domain. `repository/` and `client/`
+  never import `service/`; `httpapi/` never imports `repository/`. `app/<binary>` checks at compile
+  time that storage and clients implement the use cases' interfaces
+  (`var _ service.SnapshotStore = (*repository.Store)(nil)`).
+- The segmentation, sender and api areas never import each other. Within the api, `campaign` may use
+  `composer` and `auth`. They share `platform`, the shared domain formats and `gen`.
+- `domain/composer` and `service/composer` import nothing that carries customer data.
+- The layer aliases are enforced by importas; revive's `import-alias-naming` allows no other aliases,
+  so a domain package keeps its name.
 - Stores accept only a `pg.Tx` from `db.InTenant`; the raw pool is not exported. `tenant.Trusted` is
   allowed only where access was checked: the tenant middleware, the internal token verifier, the job
   runner, seed and tests (`forbidigo`).
 
-### Inside a service: `segmentation` as an example
+### One area across the layers: `segmentation`
 
 ```
-internal/segmentation/
-├── segmentation.go     # wiring: New(cfg) (*App, error), Run(ctx) error
-├── catalog/            # Field, Variable, Operator; the registry; LLM schema and prompt text
-├── rule/               # Rule tree: Parse, Validate, Normalize, Walk (pure)
-├── audience/           # Reach; Preview service; Counter interface (owned here)
-├── snapshot/           # Snapshot aggregate; Create (idempotent), Members; Store interface
-├── ingest/             # Event, ConsentChange (checked on construction); service; Writer interface
-├── chstore/            # ClickHouse adapter: rule → SQL, queries, snapshots, migrations
-└── httpapi/            # implements the generated strict server; DTO ↔ domain; errors → HTTP
+internal/domain/segmentation/       # package segmentation
+├── catalog.go  schema.go           # fields, variables, operators; the rule JSON Schema
+├── rule.go  check.go  match.go  problem.go   # the rule tree and its checks (pure)
+├── snapshot.go                     # Snapshot aggregate, statuses, Page, Member
+├── reach.go                        # Reach, Sample
+└── ingest.go                       # Event, ConsentChange, Customer, results, lanes
+internal/service/segmentation/      # package segmentation
+├── reach.go                        # ReachService; Counter and Cache interfaces
+├── snapshot.go                     # SnapshotService (idempotent Create, Members); SnapshotStore
+└── ingest.go                       # IngestService; Writer interface
+internal/repository/segmentation/   # package segmentation
+├── clickhouse.go  compile.go       # rule → SQL, queries, snapshots
+├── kafka.go                        # intake to Kafka
+└── valkey.go                       # the preview cache
+internal/repository/schema/segmentation/    # ClickHouse migrations
+internal/httpapi/v1/segmentation/   # the generated strict server; DTO ↔ domain; errors → HTTP
+internal/app/segmentation/          # config, wiring, interface checks, Run
 ```
 
 Aggregates keep their fields unexported and enforce rules in methods; storage goes through an exported
-`State` struct (`FromState`, `State()`). Interfaces are declared by the package that uses them and are
-checked at compile time in the adapter (`var _ snapshot.Store = (*chstore.Store)(nil)`).
+`State` struct (`FromState`, `State()`). Use cases call the aggregate's methods
+(`Campaign.ContentWritten`), never its fields.
 
 ## Data model (main tables)
 

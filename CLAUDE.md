@@ -30,23 +30,35 @@ project, databases, `scc_` metrics, `scc_session` cookie).
 - `prompts/<id>/v<n>/`: versioned prompts. Changing a prompt means a new version directory.
 - `internal/gen/`: generated code. Do not edit.
 - `internal/platform/`: technical building blocks only, no domain rules.
-- `internal/domain/{personalize,emailhtml,unsubscribe,ingestkey}/`: formats shared by more than one
-  binary (Liquid subset, email HTML, signed unsubscribe links, ingest keys).
-- `internal/app/<binary>/`: a binary's own code and wiring (`seed`, `simulator`, `mockllm`,
-  `mockprovider`).
-- `internal/{api,sender,segmentation}/`: one package per domain concept, plus adapters
-  (`pgstore`, `chstore`, `httpapi`, `*client`, `llm/*`).
+- `internal/` is split by layer, then by area (DECISIONS.md, 42). Areas: `segmentation`, `sender`, and
+  the api binary's `auth`, `campaign`, `composer`, `ingestkey`, `settings`. Every layer's package is
+  named after its area.
+  - `domain/<area>/`: entities, value types and their rules; small files per concept. Also the formats
+    shared by binaries: `personalize`, `emailhtml`, `unsubscribe`, `ingestkey`.
+  - `service/<area>/`: use cases, with the interfaces they need (stores, clients, the LLM).
+  - `repository/<area>/`: storage (`postgres.go`, `clickhouse.go`, `kafka.go`, `valkey.go`);
+    `repository/schema/<database>/` holds migrations and whole-database tests.
+  - `httpapi/v1/<area>/`: handlers for a contract; `httpapi/v1/public` serves `api.yaml`, one handler
+    set per area.
+  - `client/<target>/`: outbound adapters (`segmentation`, `sender`, `provider`, `llm/*`).
+  - `app/<binary>/`: config, wiring, workers and `Run`, for every binary.
+- Import names: a domain package is never aliased (`segmentation.Snapshot`); the other layers are
+  imported under the layer's name: `service`, `repository`, `schema`, `httpapi`. A file imports at most
+  one package per layer, so wiring and `httpapi/v1/public` have one file per area.
 - `web/`: Vue app, managed with Bun (`bun install`, `bun run …`). Never use npm or yarn.
 
 ## Rules for Go code
 
-**Dependencies (enforced by depguard):**
-- Domain packages never import `pgx`, `clickhouse-go`, `net/http`, `internal/gen/*` or
+**Dependencies (enforced by depguard, importas and revive):**
+- `domain/` and `service/` never import `pgx`, `clickhouse-go`, `net/http`, `internal/gen/*` or
   `internal/platform/{pg,ch,valkey}`.
-- `api`, `sender` and `segmentation` never import each other.
-- Only `httpapi` imports generated servers; only `*client` packages import generated clients.
-- `api/composer` must not import anything that carries customer data. Never put customer data in a
-  prompt.
+- Layers: the domain imports no other layer; `service/` imports only the domain; `repository/` and
+  `client/` never import `service/` (the wiring checks they implement its interfaces); `httpapi/`
+  never imports `repository/`.
+- The segmentation, sender and api areas never import each other. Within the api, `campaign` may use
+  `composer` and `auth`.
+- `domain/composer` and `service/composer` must not import anything that carries customer data. Never
+  put customer data in a prompt.
 
 **Domain model:**
 - Aggregates have unexported fields and enforce their rules in methods (`Approve`, `RecordAttempt`).
@@ -66,18 +78,20 @@ project, databases, `scc_` metrics, `scc_session` cookie).
 - Every new endpoint or store gets a leak test (tenant B can't see or touch tenant A's data).
 
 **Interfaces:** declare them in the package that uses them, keep them small, return concrete types.
-Check implementations at compile time: `var _ snapshot.Store = (*Store)(nil)`.
+Check implementations at compile time in the wiring: `var _ service.SnapshotStore =
+(*repository.Store)(nil)` in `app/<binary>/`.
 
-**Naming:** no `util`, `common`, `helper`, `models`, `service` packages. No stutter
-(`snapshot.NewService`, not `snapshot.NewSnapshotService`). Don't shadow standard or driver package
-names (`httpapi`, not `http`; `chstore`, not `clickhouse`).
+**Naming:** no `util`, `common`, `helper` or `models` packages; `service/` is a layer, its packages are
+named after their area. No stutter (`campaign.Service`, not `campaign.CampaignService`); where one
+package holds several concepts, prefix by concept (`SnapshotService`, `ReachService`). Don't shadow
+standard or driver package names.
 
 **Errors:**
 - Exported sentinels use the `Err` prefix; custom types use the `Error` suffix.
 - Wrap with `%w` when callers match the error; use `%v` at system boundaries.
 - No "failed to" prefixes.
-- Handle an error once: either return it or log it, never both. Logging happens in `httpapi` and the
-  job runner.
+- Handle an error once: either return it or log it, never both. Logging happens in the handlers
+  (`httpapi/`) and the job runner.
 
 **Other rules:**
 - **IDs:** UUIDv7 generated in Go (`uuid.NewV7`). Exception: `customer_id` is a numeric `UInt64`

@@ -46,6 +46,7 @@ Index:
 39. [Launch hands over to the sender through an outbox](#39-launch-hands-over-to-the-sender-through-an-outbox)
 40. [City is free text, matched ignoring case and accents](#40-city-is-free-text-matched-ignoring-case-and-accents)
 41. [Channel fallback: one message per customer on the first channel that can reach them](#41-channel-fallback-one-message-per-customer-on-the-first-channel-that-can-reach-them)
+42. [Layer-first layout with shared area names](#42-layer-first-layout-with-shared-area-names)
 
 ---
 
@@ -443,6 +444,9 @@ client and TanStack Query hooks. Incoming requests are checked against the spec 
 them in sync. Go's standard router is enough, and our few middlewares are small functions.
 
 ## 23. Package layout: by domain concept, adapters at the edges
+
+> **Superseded by [42](#42-layer-first-layout-with-shared-area-names).** The layers, the dependency
+> direction and the rich domain model below still hold; only the folder layout changed.
 
 **Decision.** Each service is split into packages by domain concept (`campaign`, `rule`, `snapshot`,
 `message`…), each holding the domain types, their behaviour and their use cases. Adapters (`pgstore`,
@@ -931,3 +935,43 @@ contact per member (cleaner, but a contract change for what two reads of the sam
 - Reach and snapshots also count customers reachable on both channels (`both`), so the preview can show
   "SMS 125 · email instead 300 · unreachable 853" and the live page the expected audience per channel.
 - In `first_available`, fan-out runs one page job for all channels instead of one per channel.
+
+## 42. Layer-first layout with shared area names
+
+**Decision.** `internal/` is split by layer first, then by area: `domain/<area>` (entities, value types,
+rules), `service/<area>` (use cases and the interfaces they need), `repository/<area>` (storage),
+`httpapi/v1/<area>` (handlers), `client/<target>` (outbound adapters) and `app/<binary>` (config,
+wiring, workers). The areas are `segmentation`, `sender`, and the api binary's `auth`, `campaign`,
+`composer`, `ingestkey` and `settings`. Every layer's package is named after its area, and an area
+keeps small files per concept (`domain/segmentation/rule.go`, `snapshot.go`, `reach.go`). Migrations and
+whole-database tests live per database in `repository/schema/<database>`. A domain package is imported
+under its own name; the other layers under the layer's name (`service`, `repository`, `schema`,
+`httpapi`), never the area's. The exceptions are `httpapi/v1/public`, which serves `api.yaml` for five
+areas (oapi-codegen makes one server per contract), and `app/<binary>`.
+
+**Why.** The layers were there before (23), but each service's folders mixed them, so where a use case
+or a store lived had to be learned per service. With the layer as the first folder, every area has the
+same shape, and the dependency rules are written once per layer instead of per package. Moving the
+code also gave the sender the use-case layer it lacked: its handlers called the store directly.
+
+**Alternatives.** Keep 23 (concept packages with adapters per service): fewer packages share a name,
+but the layout differs between services. One package per concept under each layer
+(`domain/segmentation/snapshot`): no renames, but many more packages and deeper paths. Aliases that name
+the area (`segsvc`, `campaignrepo`): any file could import several areas, which is the coupling the
+layers are meant to show.
+
+**Consequences.**
+- Inside an area, the bare package name means the domain: in `service/segmentation`,
+  `segmentation.Snapshot` is the domain type and `SnapshotService` the service's own.
+- A file imports at most one package per layer. `app/api` builds each area in its own file and
+  `httpapi/v1/public` embeds one handler set per area (`CampaignHandlers`, `AuthHandlers`…); a
+  cross-area test becomes one test per area (the api's leak test, with `repository/schema/api/apitest`
+  for the shared setup).
+- Where one package holds several concepts, names carry the concept (`SnapshotService`,
+  `MessageSent`, `FanoutStore`); where it holds one, they don't stutter (`campaign.Service`).
+- Storage and clients don't import the use cases; `app/<binary>` checks at compile time that they
+  implement the interfaces. Types both sides need move to the domain (`campaign.Settings`,
+  `sender.Stats`, `composer.LLM`) or, when technical, to platform (`httpx.IdempotencyRecord`).
+- importas enforces the layer aliases, revive's `import-alias-naming` allows no other aliases (so a
+  domain package can't be renamed), and depguard enforces the layer and area directions.
+

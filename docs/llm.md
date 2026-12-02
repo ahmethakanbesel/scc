@@ -164,17 +164,17 @@ the checks.
 ## Provider interface
 
 ```go
-// internal/api/composer
+// internal/domain/composer: the port; service/composer uses it
 type LLM interface {
 	Generate(ctx context.Context, req Request) (Response, error)
 	Stream(ctx context.Context, req Request, onDelta func(Delta) error) (Response, error)
 }
 ```
 
-- `llm/anthropic` implements it with the official Go SDK (`anthropic-sdk-go/v2`).
+- `client/llm/anthropic` implements it with the official Go SDK (`anthropic-sdk-go/v2`).
 - The mock LLM imitates the Messages API, so it is reached through the same adapter by setting
   `ANTHROPIC_BASE_URL`.
-- `llm/recorder` wraps any implementation and writes `llm_calls` and metrics.
+- `client/llm/recorder` wraps any implementation and writes `llm_calls` and metrics.
 - Provider-specific features (prompt caching, effort, refusals) stay inside the adapter.
 
 ## `llm_calls`
@@ -200,7 +200,7 @@ data; a check for that is future work.
 
 ## Mock LLM
 
-`internal/mockllm` serves `POST /v1/messages` like the real API, streaming included. Replies come from
+`internal/app/mockllm` serves `POST /v1/messages` like the real API, streaming included. Replies come from
 embedded scenarios:
 
 | Scenario | Purpose |

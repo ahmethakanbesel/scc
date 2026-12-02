@@ -6,7 +6,7 @@ parameterized query. LLM output never becomes SQL text.
 
 ## The catalog
 
-The catalog in `internal/segmentation/catalog` is the single source of truth. It feeds:
+The catalog in `internal/domain/segmentation/catalog.go` is the single source of truth. It feeds:
 
 - the prompt (field list and descriptions),
 - the JSON Schema the LLM output is checked against,
@@ -97,7 +97,7 @@ The same errors are sent back to the LLM on retry and highlighted in the rule ed
 
 ## Compiling to ClickHouse SQL
 
-The compiler lives in the ClickHouse adapter (`internal/segmentation/chstore/compile.go`): SQL is a
+The compiler lives in the ClickHouse adapter (`internal/repository/segmentation/compile.go`): SQL is a
 storage detail. It walks the checked rule (`rule.Walk`) and produces SQL text plus parameters.
 
 - Column names come only from the catalog, as constants in code.
