@@ -36,8 +36,8 @@
     "no_plan": "This campaign doesn't have a plan yet.",
     "not_launched": "This campaign hasn't been launched yet.",
     "plan_invalid": "The AI's plan didn't pass validation, even after retries.",
-    "model_refused": "The model declined this brief. Rephrase it and try again.",
-    "model_truncated": "The model's response was cut off. Try a shorter brief.",
+    "model_refused": "The AI declined this brief. Rephrase it and try again.",
+    "model_truncated": "The AI's response was cut off. Try a shorter brief.",
     "rule_invalid": "The segment rule is invalid.",
     "settings_invalid": "The settings are invalid.",
     "upstream_timeout": "A service took too long to respond.",
@@ -64,7 +64,11 @@
     "channels": "Channels",
     "created": "Created",
     "launched": "Launched",
-    "untitled": "Untitled campaign"
+    "untitled": "Untitled campaign",
+    "search": "Search by name",
+    "all_statuses": "All statuses",
+    "count": "{shown} of {total}",
+    "no_match": "No campaign matches the search or filter."
   },
   "status": {
     "draft": "Draft",
@@ -186,7 +190,8 @@
     "no": "no",
     "back": "Back",
     "save": "Save",
-    "cancel": "Cancel"
+    "cancel": "Cancel",
+    "loading": "Loading"
   },
   "new": {
     "title": "New campaign",
@@ -199,10 +204,12 @@
       "Announce the weekend campaign by SMS to customers in Ankara, coupon code WEEKEND15."
     ],
     "advanced": "Demo options",
-    "scenario": "Mock LLM scenario",
+    "scenario": "AI response (demo)",
     "submit": "Propose a plan",
     "working": "The AI is reviewing your brief…",
-    "attempts": "Attempts: {n}"
+    "attempts": "Attempts: {n}",
+    "use_example": "Use example brief: {brief}",
+    "too_short": "Write at least {n} characters."
   },
   "scenario": {
     "none": "Normal",
@@ -244,14 +251,19 @@
     "rewrite_all": "Rewrite all",
     "write_all": "Write the content",
     "rewrite": "Rewrite",
-    "variants": "Variants"
+    "variants": "Variants",
+    "review_approve": "Review and approve",
+    "piece_written": "{language} variant {variant}: {channel} written"
   },
   "piece": {
     "edited": "Edited manually",
     "empty": "Not written yet.",
     "length_hint": "Characters at maximum placeholder length / limit",
     "edit": "Edit",
-    "placeholder_hint": "Placeholders like {'{{'} first_name {'}}'} are filled in per customer. Don't attach suffixes to them."
+    "placeholder_hint": "Placeholders like {'{{'} first_name {'}}'} are filled in per customer. Don't attach suffixes to them.",
+    "writing": "Writing",
+    "sms_budget": "Up to {limit} characters with placeholders at their longest; the opt-out line is added after the text.",
+    "limit": "Up to {limit} characters"
   },
   "field_name": {
     "text": "Text",
@@ -267,7 +279,7 @@
     "resume": "Resume",
     "cancel": "Cancel send",
     "scheduled_for": "Scheduled for {at}.",
-    "audience": "{n} reachable",
+    "audience": "{n} reachable when sending started",
     "sent": "Sent",
     "delivered": "Delivered",
     "in_queue": "In queue",
@@ -313,7 +325,15 @@
     "rate": "{n}/s",
     "handing_over": "Handing the campaign over to the sender. Sending will start as soon as it's accepted.",
     "handover_rejected": "The sender rejected this campaign, so nothing was sent.",
-    "handover_unavailable": "The sender couldn't be reached in time, so nothing was sent."
+    "handover_unavailable": "The sender couldn't be reached in time, so nothing was sent.",
+    "status_now": "Sending status: {status}",
+    "finished_completed": "Sending finished",
+    "finished_cancelled": "Sending was cancelled",
+    "finished_failed": "Sending couldn't start",
+    "summary": "{sent} messages sent, {failed} failed, {skipped} skipped for missing consent or contact details.",
+    "cancel_title": "Cancel this send?",
+    "cancel_description": "Messages not sent yet are cancelled and can't be sent later. Messages already sent stay sent.",
+    "peak_label": "Peak"
   },
   "pause_reason": {
     "user": "Paused by a user.",
@@ -352,7 +372,9 @@
     "quiet_end": "Quiet hours end",
     "quiet_help": "No messages are sent during this window in each recipient's local time.",
     "saved": "Settings saved.",
-    "admins_only": "Only admins can change settings."
+    "admins_only": "Only admins can change settings.",
+    "timezone_search": "Search time zones",
+    "timezone_help": "Times in the app and scheduled sends use this time zone."
   },
   "settings_error": {
     "languages_required": "Enable at least one language.",
@@ -372,7 +394,9 @@
     "never": "Never",
     "revoke": "Revoke",
     "name_placeholder": "e.g., website events",
-    "create": "Create key"
+    "create": "Create key",
+    "revoke_title": "Revoke {name}?",
+    "revoke_description": "Systems using this key can no longer send events or consent changes. This can't be undone."
   },
   "members": {
     "title": "Users & roles",
@@ -383,7 +407,13 @@
     "add": "Add user",
     "name": "Name",
     "saved": "Permissions updated.",
-    "password_once": "{email} is new: share this one-time password with them. It won't be shown again."
+    "password_once": "{email} is new: share this one-time password with them. It won't be shown again.",
+    "no_channels": "no channels",
+    "update": "Change access",
+    "update_title": "Change access for {name}?",
+    "update_description": "From {before} to {after}. It applies from their next request.",
+    "remove_title": "Remove {name}?",
+    "remove_description": "They lose access to this brand right away. Their campaigns stay."
   },
   "editor": {
     "bold": "Bold",
@@ -411,9 +441,48 @@
     "effect_all": "Accepting marks all content out of date: tone or campaign values change the text.",
     "effect_some": "Accepting marks the content of variants with a new angle out of date.",
     "effect_new": "Accepting keeps the written content; new variants or channels still need writing.",
-    "effect_none": "Accepting keeps the written content as it is."
+    "effect_none": "Accepting keeps the written content as it is.",
+    "proposing": "Writing a proposal",
+    "proposal_ready": "Proposal for {language} variant {variant} is ready"
   },
   "rule": {
     "within": "in the last {window}"
+  },
+  "content": {
+    "view": "Content view",
+    "view_received": "As received",
+    "view_template": "Template",
+    "received_note": "Filled in with an example customer and link, the way the sender sends it. Each SMS ends with its opt-out line."
+  },
+  "approve": {
+    "title": "Review before approving",
+    "description": "Approving doesn't send anything. The campaign is sent only when someone launches it."
+  },
+  "launch": {
+    "title": "Send this campaign?",
+    "description": "Messages go out once you confirm. The audience is fixed when sending starts, so the counts can still change a little.",
+    "approved": "Approved",
+    "approved_at": "Approved {at}.",
+    "next": "Sending makes about {n} messages.",
+    "next_unknown": "Launch it when you are ready.",
+    "send_button": "Review and send",
+    "schedule_button": "Review and schedule"
+  },
+  "cancel": {
+    "title": "Cancel this campaign?",
+    "description": "A cancelled campaign can't be approved or sent. Its plan and content stay readable."
+  },
+  "send": {
+    "matching": "Matching customers",
+    "reachable_on": "Reachable by {channel}",
+    "messages": "Expected messages",
+    "low_reach": "Only {reachable} of {total} matching customers can be reached: the rest have no consent or contact details.",
+    "counted_at": "Counted {at}",
+    "no_reach": "The audience couldn't be counted. Check the segment before going on.",
+    "when": "Sending",
+    "quiet_hours": "Quiet hours",
+    "quiet_window": "{start}–{end} in each recipient's time zone; messages wait until it ends",
+    "no_quiet": "None; messages go out at any hour",
+    "checks": "{passing} of {total} pieces pass the checks"
   }
 }

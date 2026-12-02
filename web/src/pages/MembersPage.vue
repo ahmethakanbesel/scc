@@ -1,9 +1,10 @@
 <script setup lang="ts">
 import { useToast } from '@nuxt/ui/composables'
-import { onMounted, reactive, ref } from 'vue'
+import { computed, onMounted, reactive, ref } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { useRoute } from 'vue-router'
 import { api, ApiError, type Member } from '../api/client'
+import ConfirmDialog from '../components/ConfirmDialog.vue'
 import { session } from '../session'
 
 const { t } = useI18n()
@@ -33,21 +34,31 @@ async function add() {
     fail(e)
   }
 }
-async function update(m: Member) {
-  try {
-    await api.put(`/t/${tenant}/members/${m.user_id}`, { role: m.role, channels: m.channels })
-    toast.add({ title: t('members.saved'), icon: 'i-lucide-check' })
-  } catch (e) {
-    fail(e)
-    await load()
-  }
+// A change to someone's access, or their removal, waits for a confirmation.
+const pending = ref<{ kind: 'update' | 'remove'; member: Member; role: Member['role']; channels: Member['channels'] } | null>(null)
+const pendingOpen = computed({ get: () => pending.value !== null, set: (v) => { if (!v) pending.value = null } })
+const busy = ref(false)
+function ask(kind: 'update' | 'remove', m: Member, change: Partial<Pick<Member, 'role' | 'channels'>> = {}) {
+  pending.value = { kind, member: m, role: change.role ?? m.role, channels: change.channels ?? m.channels }
 }
-async function remove(m: Member) {
+const accessText = (role: Member['role'], channels: Member['channels']) =>
+  `${t(`role.${role}`)} · ${channels.map((c) => t(`channel.${c}`)).join(', ') || t('members.no_channels')}`
+async function confirm() {
+  const p = pending.value!
+  busy.value = true
   try {
-    await api.delete(`/t/${tenant}/members/${m.user_id}`)
-    await load()
+    if (p.kind === 'update') {
+      await api.put(`/t/${tenant}/members/${p.member.user_id}`, { role: p.role, channels: p.channels })
+      toast.add({ title: t('members.saved'), icon: 'i-lucide-check' })
+    } else {
+      await api.delete(`/t/${tenant}/members/${p.member.user_id}`)
+    }
+    pending.value = null
   } catch (e) {
     fail(e)
+  } finally {
+    busy.value = false
+    await load().catch(fail)
   }
 }
 onMounted(() => load().catch(fail))
@@ -78,15 +89,22 @@ onMounted(() => load().catch(fail))
             <tbody>
               <tr v-for="m in members" :key="m.user_id" class="border-t border-default">
                 <td class="px-4 py-2"><div class="font-semibold text-highlighted">{{ m.name }}</div><div class="text-muted">{{ m.email }}</div></td>
-                <td class="px-4 py-2"><USelect v-model="m.role" :items="roles" size="sm" class="w-36" :aria-label="t('members.role')" @update:model-value="update(m)" /></td>
-                <td class="px-4 py-2"><USelect v-model="m.channels" :items="channelItems" multiple size="sm" class="w-44" :aria-label="t('members.channels')" @update:model-value="update(m)" /></td>
+                <td class="px-4 py-2"><USelect :model-value="m.role" :items="roles" size="sm" class="w-36" :aria-label="t('members.role')" @update:model-value="(v: any) => ask('update', m, { role: v })" /></td>
+                <td class="px-4 py-2"><USelect :model-value="m.channels" :items="channelItems" multiple size="sm" class="w-44" :aria-label="t('members.channels')" @update:model-value="(v: any) => ask('update', m, { channels: v })" /></td>
                 <td class="px-4 py-2 text-end">
-                  <UButton v-if="m.user_id !== session.me?.id" size="xs" variant="ghost" color="error" :label="t('members.remove')" @click="remove(m)" />
+                  <UButton v-if="m.user_id !== session.me?.id" size="xs" variant="ghost" color="error" :label="t('members.remove')" @click="ask('remove', m)" />
                 </td>
               </tr>
             </tbody>
           </table>
         </section>
+        <ConfirmDialog
+          v-if="pending" v-model:open="pendingOpen"
+          :title="pending.kind === 'remove' ? t('members.remove_title', { name: pending.member.name }) : t('members.update_title', { name: pending.member.name })"
+          :description="pending.kind === 'remove' ? t('members.remove_description') : t('members.update_description', { before: accessText(pending.member.role, pending.member.channels), after: accessText(pending.role, pending.channels) })"
+          :confirm-label="pending.kind === 'remove' ? t('members.remove') : t('members.update')" :color="pending.kind === 'remove' ? 'error' : 'primary'"
+          :busy="busy" @confirm="confirm"
+        />
         <form class="space-y-3 rounded border border-default bg-default p-5" @submit.prevent="add">
           <h2 class="panel-title">{{ t('members.add') }}</h2>
           <div class="grid gap-3 sm:grid-cols-2">

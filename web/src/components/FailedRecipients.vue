@@ -77,6 +77,8 @@ function retry(target: 'all' | 'selected') {
           <UButton
             data-test="retry-all"
             size="xs"
+            :variant="retryable ? 'solid' : 'soft'"
+            :color="retryable ? 'primary' : 'neutral'"
             icon="i-lucide-rotate-cw"
             :disabled="!retryable || busy"
             :loading="busy && pending === 'all'"

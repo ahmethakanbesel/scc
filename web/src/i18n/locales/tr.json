@@ -36,8 +36,8 @@
     "no_plan": "Kampanya için henüz bir plan oluşturulmamış.",
     "not_launched": "Kampanya henüz başlatılmamış.",
     "plan_invalid": "Yapay zekânın oluşturduğu plan, tekrar denemelere rağmen doğrulamadan geçemedi.",
-    "model_refused": "Model bu brifi işleyemedi. Brifi farklı şekilde yazıp tekrar deneyin.",
-    "model_truncated": "Modelin yanıtı yarım kaldı. Daha kısa bir brifle tekrar deneyin.",
+    "model_refused": "Yapay zekâ bu brifi işleyemedi. Brifi farklı şekilde yazıp tekrar deneyin.",
+    "model_truncated": "Yapay zekânın yanıtı yarım kaldı. Daha kısa bir brifle tekrar deneyin.",
     "rule_invalid": "Segment kuralı geçersiz.",
     "settings_invalid": "Ayarlar geçersiz.",
     "upstream_timeout": "Servislerden biri zamanında yanıt vermedi.",
@@ -64,7 +64,11 @@
     "channels": "Kanallar",
     "created": "Oluşturuldu",
     "launched": "Başlatıldı",
-    "untitled": "Adsız kampanya"
+    "untitled": "Adsız kampanya",
+    "search": "Ada göre ara",
+    "all_statuses": "Tüm durumlar",
+    "count": "{total} kampanyadan {shown}",
+    "no_match": "Aramaya veya filtreye uyan kampanya yok."
   },
   "status": {
     "draft": "Taslak",
@@ -186,7 +190,8 @@
     "no": "hayır",
     "back": "Geri",
     "save": "Kaydet",
-    "cancel": "Vazgeç"
+    "cancel": "Vazgeç",
+    "loading": "Yükleniyor"
   },
   "new": {
     "title": "Yeni kampanya",
@@ -199,10 +204,12 @@
       "Ankara'daki müşterilere SMS ile hafta sonu kampanyasını duyur, kupon kodu HAFTA15."
     ],
     "advanced": "Demo seçenekleri",
-    "scenario": "Test LLM senaryosu",
+    "scenario": "Yapay zekâ yanıtı (demo)",
     "submit": "Plan öner",
     "working": "Yapay zekâ brifi inceliyor…",
-    "attempts": "Deneme sayısı: {n}"
+    "attempts": "Deneme sayısı: {n}",
+    "use_example": "Örnek brifi kullan: {brief}",
+    "too_short": "En az {n} karakter yazın."
   },
   "scenario": {
     "none": "Normal",
@@ -244,14 +251,19 @@
     "rewrite_all": "Tümünü yeniden oluştur",
     "write_all": "İçeriği oluştur",
     "rewrite": "Yeniden oluştur",
-    "variants": "Varyantlar"
+    "variants": "Varyantlar",
+    "review_approve": "İncele ve onayla",
+    "piece_written": "{language} varyant {variant}: {channel} oluşturuldu"
   },
   "piece": {
     "edited": "Elle düzenlendi",
     "empty": "Henüz oluşturulmadı.",
     "length_hint": "Değişkenler en uzun değerleriyle hesaplandığında karakter sayısı / sınır",
     "edit": "Düzenle",
-    "placeholder_hint": "{'{{'} first_name {'}}'} gibi değişkenler her müşteri için otomatik doldurulur. Değişkenlere bitişik ek getirmeyin."
+    "placeholder_hint": "{'{{'} first_name {'}}'} gibi değişkenler her müşteri için otomatik doldurulur. Değişkenlere bitişik ek getirmeyin.",
+    "writing": "Oluşturuluyor",
+    "sms_budget": "Değişkenler en uzun hâliyle en fazla {limit} karakter; abonelikten çıkma satırı metnin sonuna eklenir.",
+    "limit": "En fazla {limit} karakter"
   },
   "field_name": {
     "text": "Metin",
@@ -267,7 +279,7 @@
     "resume": "Devam et",
     "cancel": "Gönderimi iptal et",
     "scheduled_for": "{at} tarihine zamanlandı.",
-    "audience": "{n} ulaşılabilir",
+    "audience": "gönderim başladığında {n} ulaşılabilir",
     "sent": "Gönderilen",
     "delivered": "İletilen",
     "in_queue": "Sırada",
@@ -313,7 +325,15 @@
     "rate": "{n}/sn",
     "handing_over": "Kampanya gönderim servisine aktarılıyor. Servis kabul eder etmez gönderim başlayacak.",
     "handover_rejected": "Gönderim servisi bu kampanyayı reddetti; hiçbir mesaj gönderilmedi.",
-    "handover_unavailable": "Gönderim servisine uzun süre ulaşılamadığı için hiçbir mesaj gönderilmedi."
+    "handover_unavailable": "Gönderim servisine uzun süre ulaşılamadığı için hiçbir mesaj gönderilmedi.",
+    "status_now": "Gönderim durumu: {status}",
+    "finished_completed": "Gönderim tamamlandı",
+    "finished_cancelled": "Gönderim iptal edildi",
+    "finished_failed": "Gönderim başlatılamadı",
+    "summary": "{sent} mesaj gönderildi, {failed} başarısız, izin veya iletişim bilgisi olmadığı için {skipped} atlandı.",
+    "cancel_title": "Bu gönderim iptal edilsin mi?",
+    "cancel_description": "Henüz gönderilmemiş mesajlar iptal edilir ve sonradan gönderilemez. Gönderilmiş mesajlar etkilenmez.",
+    "peak_label": "En yüksek"
   },
   "pause_reason": {
     "user": "Bir kullanıcı tarafından duraklatıldı.",
@@ -352,7 +372,9 @@
     "quiet_end": "Sessiz saat bitişi",
     "quiet_help": "Bu saat aralığında, her alıcının kendi yerel saatine göre mesaj gönderilmez.",
     "saved": "Ayarlar kaydedildi.",
-    "admins_only": "Ayarları yalnızca yöneticiler değiştirebilir."
+    "admins_only": "Ayarları yalnızca yöneticiler değiştirebilir.",
+    "timezone_search": "Saat dilimi ara",
+    "timezone_help": "Uygulamadaki saatler ve zamanlanmış gönderimler bu saat dilimini kullanır."
   },
   "settings_error": {
     "languages_required": "En az bir dil etkinleştirin.",
@@ -372,7 +394,9 @@
     "never": "Hiç kullanılmadı",
     "revoke": "İptal et",
     "name_placeholder": "Örneğin: web sitesi olayları",
-    "create": "Anahtar oluştur"
+    "create": "Anahtar oluştur",
+    "revoke_title": "{name} iptal edilsin mi?",
+    "revoke_description": "Bu anahtarı kullanan sistemler artık olay ve izin değişikliği gönderemez. Bu işlem geri alınamaz."
   },
   "members": {
     "title": "Kullanıcılar ve roller",
@@ -383,7 +407,13 @@
     "add": "Kullanıcı ekle",
     "name": "Ad",
     "saved": "Yetkiler güncellendi.",
-    "password_once": "{email} yeni bir kullanıcı: bu tek kullanımlık şifreyi kendisiyle paylaşın. Bir daha gösterilmeyecektir."
+    "password_once": "{email} yeni bir kullanıcı: bu tek kullanımlık şifreyi kendisiyle paylaşın. Bir daha gösterilmeyecektir.",
+    "no_channels": "kanal yok",
+    "update": "Erişimi değiştir",
+    "update_title": "{name} için erişim değiştirilsin mi?",
+    "update_description": "{before} yerine {after}. Bir sonraki isteğinden itibaren geçerli olur.",
+    "remove_title": "{name} kaldırılsın mı?",
+    "remove_description": "Bu markaya erişimi hemen kalkar. Oluşturduğu kampanyalar kalır."
   },
   "editor": {
     "bold": "Kalın",
@@ -411,9 +441,48 @@
     "effect_all": "Kabul ederseniz tüm içerikler güncel olmaktan çıkar; ton veya kampanya değerleri metinleri etkiler.",
     "effect_some": "Kabul ederseniz yaklaşımı değişen varyantların içeriği güncel olmaktan çıkar.",
     "effect_new": "Kabul ederseniz mevcut içerikler korunur; yalnızca yeni varyant veya kanallar için içerik oluşturulması gerekir.",
-    "effect_none": "Kabul ederseniz mevcut içerikler olduğu gibi korunur."
+    "effect_none": "Kabul ederseniz mevcut içerikler olduğu gibi korunur.",
+    "proposing": "Öneri hazırlanıyor",
+    "proposal_ready": "{language} varyant {variant} için öneri hazır"
   },
   "rule": {
     "within": "son {window} içinde"
+  },
+  "content": {
+    "view": "İçerik görünümü",
+    "view_received": "Alıcının gördüğü",
+    "view_template": "Şablon",
+    "received_note": "Gönderimdeki gibi örnek bir müşteri ve bağlantıyla doldurulmuştur. Her SMS, abonelikten çıkma satırıyla biter."
+  },
+  "approve": {
+    "title": "Onaylamadan önce gözden geçirin",
+    "description": "Onaylamak hiçbir mesaj göndermez. Kampanya yalnızca biri başlattığında gönderilir."
+  },
+  "launch": {
+    "title": "Bu kampanya gönderilsin mi?",
+    "description": "Onayladığınızda mesajlar gönderilmeye başlar. Kitle gönderim başladığında sabitlenir; sayılar biraz değişebilir.",
+    "approved": "Onaylandı",
+    "approved_at": "{at} tarihinde onaylandı.",
+    "next": "Gönderim yaklaşık {n} mesaj oluşturacak.",
+    "next_unknown": "Hazır olduğunuzda başlatın.",
+    "send_button": "İncele ve gönder",
+    "schedule_button": "İncele ve zamanla"
+  },
+  "cancel": {
+    "title": "Bu kampanya iptal edilsin mi?",
+    "description": "İptal edilen kampanya onaylanamaz ve gönderilemez. Planı ve içeriği görüntülenmeye devam eder."
+  },
+  "send": {
+    "matching": "Eşleşen müşteri",
+    "reachable_on": "{channel} ile ulaşılabilen",
+    "messages": "Beklenen mesaj sayısı",
+    "low_reach": "Eşleşen {total} müşteriden yalnızca {reachable} müşteriye ulaşılabiliyor; diğerlerinin izni veya iletişim bilgisi yok.",
+    "counted_at": "Sayım zamanı: {at}",
+    "no_reach": "Kitle sayılamadı. Devam etmeden önce segmenti kontrol edin.",
+    "when": "Gönderim",
+    "quiet_hours": "Sessiz saatler",
+    "quiet_window": "Alıcının saat diliminde {start}–{end}; mesajlar bu sürenin bitmesini bekler",
+    "no_quiet": "Yok; mesajlar her saatte gönderilir",
+    "checks": "{total} içerikten {passing} tanesi kontrolleri geçti"
   }
 }

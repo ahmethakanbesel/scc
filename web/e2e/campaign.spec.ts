@@ -26,7 +26,7 @@ test('brief to live sending', async ({ page, request }) => {
   await expect(page.getByText('Matching')).toBeVisible()
 
   await page.getByRole('button', { name: 'Write the content' }).click()
-  await expect(page.getByRole('button', { name: 'Approve' })).toBeVisible({ timeout: 60_000 })
+  await expect(page.getByRole('button', { name: 'Review and approve' })).toBeVisible({ timeout: 60_000 })
   await expect(page.getByText('Passes checks').first()).toBeVisible()
 
   // A plain-language change to the audience only: the written content stays valid (DECISIONS.md, 38).
@@ -35,22 +35,28 @@ test('brief to live sending', async ({ page, request }) => {
   await expect(page.getByText('Accepting keeps the written content as it is.')).toBeVisible({ timeout: 30_000 })
   await page.getByRole('button', { name: 'Accept' }).click()
   await expect(page.getByText('Ankara').first()).toBeVisible()
-  await expect(page.getByRole('button', { name: 'Approve' })).toBeVisible()
+  await expect(page.getByRole('button', { name: 'Review and approve' })).toBeVisible()
 
   // A content change, accepted for the first proposal.
   await page.getByRole('textbox', { name: 'What should change?' }).last().fill('Ücretsiz kargoyu da belirt')
   await page.getByRole('button', { name: 'Propose' }).last().click()
   await page.getByRole('button', { name: 'Accept' }).first().click({ timeout: 60_000 })
   await expect(page.getByText(/ücretsiz kargo/i).first()).toBeVisible()
-  await expect(page.getByRole('button', { name: 'Approve' })).toBeVisible()
+  await expect(page.getByRole('button', { name: 'Review and approve' })).toBeVisible()
 
-  await page.getByRole('button', { name: 'Approve' }).click()
-  await page.getByRole('button', { name: 'Launch now' }).click()
+  // Approving and sending each go through a review of what the send will do (PRODUCT.md, principle 1).
+  await page.getByRole('button', { name: 'Review and approve' }).click()
+  const review = page.getByRole('dialog')
+  await expect(review.getByText('Matching customers', { exact: true })).toBeVisible()
+  await review.getByRole('button', { name: 'Approve', exact: true }).click()
+  await expect(page.getByRole('heading', { name: 'Approved' })).toBeFocused()
+  await page.getByRole('button', { name: 'Review and send' }).click()
+  await page.getByRole('dialog').getByRole('button', { name: 'Launch now' }).click()
   await expect(page).toHaveURL(/\/live$/)
   await expect(page.getByText('Messages per second')).toBeVisible()
   await expect(page.getByText('Delivered').first()).toBeVisible()
   await expect(async () => {
-    const sent = await page.locator('text=Sent').first().locator('xpath=following-sibling::div').first().innerText()
+    const sent = await page.getByText('Sent', { exact: true }).first().locator('xpath=following-sibling::div').first().innerText()
     expect(Number(sent.replace(/\D/g, ''))).toBeGreaterThan(0)
   }).toPass({ timeout: 60_000 })
 })

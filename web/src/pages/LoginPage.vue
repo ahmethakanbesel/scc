@@ -9,7 +9,7 @@ import { session } from '../session'
 const { t } = useI18n()
 const router = useRouter()
 const route = useRoute()
-const email = ref('admin@example.com')
+const email = ref('')
 const password = ref('')
 const error = ref('')
 const busy = ref(false)

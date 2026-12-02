@@ -8,6 +8,9 @@ export default defineConfig({
     ui({
       ui: {
         colors: { primary: 'scc', neutral: 'slate', success: 'emerald', warning: 'amber', error: 'red', info: 'sky' },
+        // DESIGN.md: page titles 20/28 bold; no text below 11 px, so small badges use 11 px.
+        dashboardNavbar: { slots: { title: 'text-xl/7 font-bold' } },
+        badge: { variants: { size: { sm: { base: 'text-[11px]/4 px-1.5 py-0.5' } } } },
       },
       colorMode: false,
       icon: { clientBundle: { scan: true } },

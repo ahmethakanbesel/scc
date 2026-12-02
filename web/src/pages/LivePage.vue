@@ -1,9 +1,10 @@
 <script setup lang="ts">
 import { useToast } from '@nuxt/ui/composables'
-import { computed, onMounted, onUnmounted, ref } from 'vue'
+import { computed, onMounted, onUnmounted, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { useRoute } from 'vue-router'
 import { api, ApiError, idempotencyKey, type Breaker, type Campaign, type Message } from '../api/client'
+import ConfirmDialog from '../components/ConfirmDialog.vue'
 import FailedRecipients from '../components/FailedRecipients.vue'
 import Metric from '../components/Metric.vue'
 import StatusBadge from '../components/StatusBadge.vue'
@@ -69,6 +70,22 @@ const retryMax = 10000
 // "Retry all" queues dead messages only; rejected (failed) ones are retried when picked by hand.
 const retryable = computed(() => (dispatch.value?.counts ?? []).filter((c) => c.status === 'dead').reduce((a, c) => a + c.count, 0))
 const finished = computed(() => ['completed', 'cancelled', 'failed'].includes(dispatch.value?.status ?? ''))
+const confirmCancel = ref(false)
+// Totals over every channel, for the closing summary and the failed list.
+const totals = computed(() => {
+  const all = channels.value.map(stats)
+  const add = (k: keyof ReturnType<typeof stats>) => all.reduce((a, s) => a + s[k], 0)
+  return { sent: add('sent'), failed: add('failed'), skipped: add('skipped') }
+})
+// Status changes are read aloud; the counters update every second and are not.
+const announce = ref('')
+watch(() => dispatch.value?.status, (s, prev) => {
+  if (s && prev && s !== prev) announce.value = t('live.status_now', { status: t(`status.${s}`) })
+})
+// The failed list follows the failed counter, so the two never disagree for long.
+watch(() => totals.value.failed, (now, before) => {
+  if (now !== before) void loadFailed()
+})
 
 function fail(e: unknown) {
   toast.add({ title: t(`error.${e instanceof ApiError ? e.code : 'internal'}`), color: 'error', icon: 'i-lucide-circle-x' })
@@ -180,13 +197,16 @@ onUnmounted(() => source?.close())
         </template>
         <template #trailing>
           <StatusBadge v-if="dispatch" kind="dispatch" :value="dispatch.status" />
-          <span v-if="dispatch && !finished" class="live-dot" :aria-label="t('live.live')" />
+          <span v-if="dispatch && !finished" class="live-dot" role="img" :aria-label="t('live.live')" />
         </template>
         <template #right>
           <template v-if="dispatch && can(tenant, 'launch')">
             <UButton v-if="dispatch.status === 'sending'" icon="i-lucide-pause" variant="soft" :loading="busy === 'pause'" :label="t('live.pause')" @click="control('pause')" />
             <UButton v-if="dispatch.status === 'paused'" icon="i-lucide-play" :loading="busy === 'resume'" :label="t('live.resume')" @click="control('resume')" />
-            <UButton v-if="!finished" icon="i-lucide-ban" variant="ghost" color="neutral" :loading="busy === 'cancel'" :label="t('live.cancel')" @click="control('cancel')" />
+            <UButton
+              v-if="!finished" icon="i-lucide-ban" variant="ghost" color="neutral" :label="t('live.cancel')" :aria-label="t('live.cancel')"
+              :ui="{ label: 'hidden sm:inline' }" @click="confirmCancel = true"
+            />
           </template>
         </template>
       </UDashboardNavbar>
@@ -201,6 +221,11 @@ onUnmounted(() => source?.close())
       </div>
       <USkeleton v-else-if="!dispatch || !campaign" class="h-64 w-full" />
       <div v-else class="space-y-4">
+        <p class="sr-only" aria-live="polite">{{ announce }}</p>
+        <div v-if="finished" class="rounded border border-default bg-default p-4 text-[13px]" role="status">
+          <p class="font-semibold text-highlighted">{{ t(`live.finished_${dispatch.status}`) }}</p>
+          <p class="mt-1 text-toned">{{ t('live.summary', { sent: n(totals.sent, 'integer'), failed: n(totals.failed, 'integer'), skipped: n(totals.skipped, 'integer') }) }}</p>
+        </div>
         <div v-if="dispatch.status === 'paused' && dispatch.pause_reason" class="rounded border border-warning/40 bg-warning/5 p-3 text-[13px]" role="status">
           {{ t(`pause_reason.${dispatch.pause_reason}`) }}
         </div>
@@ -213,7 +238,7 @@ onUnmounted(() => source?.close())
             <UIcon :name="ch === 'sms' ? 'i-lucide-message-square' : 'i-lucide-mail'" class="size-3.5" />{{ t(`channel.${ch}`) }}
             <span class="font-normal normal-case tracking-normal text-muted">· {{ t('live.audience', { n: n(dispatch.members[ch] ?? 0, 'integer') }) }}</span>
           </h2>
-          <div class="grid grid-cols-2 divide-default sm:grid-cols-3 lg:grid-cols-6 lg:divide-x">
+          <div class="mt-2 grid grid-cols-2 gap-px border-t border-default bg-(--ui-border) sm:grid-cols-3 lg:grid-cols-6">
             <Metric :label="t('live.sent')" :value="n(stats(ch).sent, 'integer')" />
             <Metric :label="t('live.delivered')" :value="n(stats(ch).delivered, 'integer')" :note="rate(stats(ch).delivered, stats(ch).sent)" />
             <Metric :label="t('live.in_queue')" :value="n(stats(ch).queued, 'integer')" />
@@ -273,6 +298,12 @@ onUnmounted(() => source?.close())
             </tbody>
           </table>
         </section>
+
+        <ConfirmDialog
+          v-model:open="confirmCancel" :title="t('live.cancel_title')" :description="t('live.cancel_description')"
+          :confirm-label="t('live.cancel')" color="error" icon="i-lucide-ban" :busy="busy === 'cancel'"
+          @confirm="control('cancel').then(() => (confirmCancel = false))"
+        />
 
         <FailedRecipients
           :messages="failed"

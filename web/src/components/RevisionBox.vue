@@ -22,6 +22,6 @@ defineExpose({ clear: () => (text.value = '') })
       :placeholder="placeholder" :aria-label="label ?? t('revise.instruction')"
       @keydown.enter.exact.prevent="submit"
     />
-    <UButton type="submit" icon="i-lucide-sparkles" :loading="busy" :disabled="text.trim().length < 3" :label="t('revise.propose')" />
+    <UButton type="submit" variant="soft" icon="i-lucide-sparkles" :loading="busy" :disabled="text.trim().length < 3" :label="t('revise.propose')" />
   </form>
 </template>

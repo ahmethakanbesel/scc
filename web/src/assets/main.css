@@ -110,6 +110,10 @@ a {
   font-size: 13px;
   line-height: 20px;
 }
+/* The label keeps its line; a long value wraps instead. */
+.kv > :first-child {
+  white-space: nowrap;
+}
 .kv > .kv-leader {
   flex: 1;
   min-width: 12px;

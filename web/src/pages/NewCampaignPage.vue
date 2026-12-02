@@ -14,6 +14,8 @@ const scenario = ref('')
 const busy = ref(false)
 const failure = ref<CheckFailure | null>(null)
 const error = ref('')
+const MIN_BRIEF = 10
+const short = computed(() => brief.value.trim().length < MIN_BRIEF)
 const examples = computed(() => (tm('new.examples') as unknown as string[]).map((e) => rt(e)))
 const scenarios = ['', 'invalid_json', 'schema_error', 'refusal'].map((s) => ({ label: s ? t(`scenario.${s}`) : t('scenario.none'), value: s }))
 
@@ -47,7 +49,10 @@ async function submit() {
           <UTextarea v-model="brief" :rows="6" autoresize class="w-full" :placeholder="t('new.placeholder')" :aria-label="t('new.brief')" required />
           <p class="mt-2 text-[12px] text-muted">{{ t('new.hint') }}</p>
           <div class="mt-3 flex flex-wrap gap-2">
-            <UButton v-for="(ex, i) in examples" :key="i" size="xs" variant="soft" color="neutral" :label="ex.slice(0, 60) + '…'" @click="brief = ex" />
+            <UButton
+              v-for="(ex, i) in examples" :key="i" size="xs" variant="soft" color="neutral" class="max-w-full sm:max-w-80"
+              :ui="{ label: 'truncate' }" :label="ex" :title="ex" :aria-label="t('new.use_example', { brief: ex })" @click="brief = ex"
+            />
           </div>
         </section>
         <details class="rounded border border-default bg-default p-4 text-[13px]">
@@ -57,8 +62,8 @@ async function submit() {
           </UFormField>
         </details>
         <div class="flex items-center gap-3">
-          <UButton type="submit" icon="i-lucide-sparkles" :loading="busy" :disabled="brief.trim().length < 10" :label="t('new.submit')" />
-          <span v-if="busy" class="text-[13px] text-muted" aria-live="polite">{{ t('new.working') }}</span>
+          <UButton type="submit" icon="i-lucide-sparkles" :loading="busy" :disabled="short" :label="t('new.submit')" aria-describedby="brief-status" />
+          <span id="brief-status" class="text-[13px] text-muted" aria-live="polite">{{ busy ? t('new.working') : short ? t('new.too_short', { n: MIN_BRIEF }) : '' }}</span>
         </div>
         <div v-if="failure" class="rounded border border-error/30 bg-error/5 p-4" role="alert">
           <p class="font-semibold text-error">{{ t(`error.${failure.code}`) }}</p>

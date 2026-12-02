@@ -47,15 +47,24 @@ The rail re-scopes Nuxt UI tokens (`.scc-rail`) so stock components read on navy
 
 ## Patterns
 
-- **Metric strip:** a row of label/value cells split by 1 px vertical rules inside one panel; the value
-  is large, the label small and muted, an optional note below in the status colour.
+- **Metric strip:** a row of label/value cells split by 1 px rules inside one panel (the rules survive
+  wrapping); the value is large, the label small and muted. A status tone colours the value; the note
+  below explains the number and stays muted.
 - **Key–value rows:** label, dotted leader, value (`.kv`). Used for plan details, settings summaries and
   message details.
 - **Status badges:** Nuxt UI `UBadge`, `subtle` variant, square, always with an icon and a word, never
   colour alone. Campaign, dispatch and message states each have a fixed icon and colour.
-- **Content grid:** channel × language × variant cells. Each cell shows the text with placeholders as
-  mono chips, a character counter at maximum length (`86 / 80` turns error), check results, and edit
-  and regenerate actions. Streaming cells show a caret.
+- **Content grid:** channel × language × variant cells. Two views: *As received* (the default) shows the
+  API's `example`, filled in with the catalog's example customer and link and ending with the SMS opt-out
+  line; *Template* shows placeholders as mono chips. Each cell has a character counter at maximum length
+  (`86 / 80` turns error), the SMS budget explained in words, check results, and edit and regenerate
+  actions. While the AI writes, the cell shows the fields parsed from the stream with a caret, never raw
+  JSON, and a live region announces each finished piece.
+- **Send review:** approving and launching open one dialog that gathers what the send will do: matching
+  and reachable customers (split by fallback), expected messages, a warning when fewer than half can be
+  reached, when it counted, send time, quiet hours, languages, variants and how many pieces pass. After
+  approval the launch step moves into the page body ("Review and send"), away from where Approve was, and
+  takes focus.
 - **Live indicators:** a pulsing dot for live data and a caret for streaming text; both stop under
   `prefers-reduced-motion`.
 - **Charts:** ECharts, light grid lines, saturated series, no gradients or 3D, legends and tooltips
@@ -63,7 +72,10 @@ The rail re-scopes Nuxt UI tokens (`.scc-rail`) so stock components read on navy
 - **Reliability states** (retrying, waiting on quiet hours, breaker open, paused) appear in the metric
   strip and as badges with an explanation, not only in logs.
 - **Forms:** labels above fields, help text below, errors from API codes translated inline; destructive
-  actions ask for confirmation in a modal.
+  actions and access changes (cancel, remove, revoke, role or channel change) ask in a confirmation
+  dialog that says what will happen.
+- **Type floor:** nothing below 11 px; small badges are 11/16, page titles 20/28 bold (set in the Nuxt
+  UI theme in `vite.config.ts`).
 - **Empty and loading states:** skeletons shaped like the content; empty states explain the next step.
 
 ## Accessibility

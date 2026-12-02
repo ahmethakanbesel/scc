@@ -266,7 +266,7 @@ func (s *Server) GenerateContent(ctx context.Context, req api.GenerateContentReq
 	}}, nil
 }
 
-func (s *Server) toCampaign(_ context.Context, c *campaign.Campaign) (api.Campaign, error) {
+func (s *Server) toCampaign(ctx context.Context, c *campaign.Campaign) (api.Campaign, error) {
 	st := c.State()
 	out := api.Campaign{
 		Id: st.ID, Name: st.Name, Brief: st.Brief, Status: api.CampaignStatus(st.Status), Languages: st.Languages,
@@ -293,7 +293,13 @@ func (s *Server) toCampaign(_ context.Context, c *campaign.Campaign) (api.Campai
 		out.ApprovedBy, out.ApprovedAt = &by, &at
 	}
 	for _, p := range st.Pieces {
-		out.Pieces = append(out.Pieces, s.toPiece(p))
+		ap := s.toPiece(p)
+		if st.Plan != nil {
+			if ex := s.example(ctx, p, st.Plan.CampaignVars); ex != nil {
+				ap.Example = &ex
+			}
+		}
+		out.Pieces = append(out.Pieces, ap)
 	}
 	return out, nil
 }

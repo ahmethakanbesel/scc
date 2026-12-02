@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, onMounted, onUnmounted, ref } from 'vue'
+import { computed, onUnmounted, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 
 // Messages sent per second, per channel. Seconds without sends between the first and the last send count
@@ -17,10 +17,15 @@ const colors: Record<string, string> = { sms: 'var(--color-series-sms)', email: 
 const box = ref<HTMLElement | null>(null)
 const W = ref(720)
 let ro: ResizeObserver | null = null
-onMounted(() => {
-  if (!box.value || typeof ResizeObserver === 'undefined') return
+// The box exists only once there is something to draw, often after mounting, so observe it when it
+// appears rather than on mount.
+watch(box, (el) => {
+  ro?.disconnect()
+  ro = null
+  if (!el || typeof ResizeObserver === 'undefined') return
+  W.value = Math.max(240, Math.round(el.getBoundingClientRect().width))
   ro = new ResizeObserver(([e]) => { if (e) W.value = Math.max(240, Math.round(e.contentRect.width)) })
-  ro.observe(box.value)
+  ro.observe(el)
 })
 onUnmounted(() => ro?.disconnect())
 
@@ -63,7 +68,7 @@ const chart = computed(() => {
     const values = bySec.get(ch)!
     let path = ''
     for (let s = first; s <= last; s += SEC) path += `${path ? 'L' : 'M'}${x(s).toFixed(1)},${y(values.get(s) ?? 0).toFixed(1)}`
-    return { ch, path, values, peak: Math.max(0, ...values.values()) }
+    return { ch, path, values, peak: Math.max(0, ...values.values()), total: [...values.values()].reduce((a, v) => a + v, 0) }
   })
   return { lines, yTicks, xTicks, x, y, t0, t1, first, last, pw }
 })
@@ -102,14 +107,20 @@ const readout = computed(() => {
         <span class="text-muted tabular-nums">{{ t('live.peak', { n: n(l.peak, 'integer') }) }}</span>
       </span>
     </figcaption>
-    <div ref="box" class="relative">
+    <!-- The chart and its read-out need a pointer; this table carries the same totals for everyone else. -->
+    <table class="sr-only">
+      <caption>{{ t('live.throughput_label') }}</caption>
+      <thead><tr><th scope="col">{{ t('live.channel') }}</th><th scope="col">{{ t('live.sent') }}</th><th scope="col">{{ t('live.peak_label') }}</th></tr></thead>
+      <tbody>
+        <tr v-for="l in chart.lines" :key="l.ch"><th scope="row">{{ t(`channel.${l.ch}`) }}</th><td>{{ n(l.total, 'integer') }}</td><td>{{ t('live.rate', { n: n(l.peak, 'integer') }) }}</td></tr>
+      </tbody>
+    </table>
+    <div ref="box" class="relative" aria-hidden="true">
       <svg
         :width="W"
         :height="H"
         :viewBox="`0 0 ${W} ${H}`"
         class="block w-full touch-none select-none"
-        role="img"
-        :aria-label="t('live.throughput_label')"
         @pointermove="onMove"
         @pointerleave="hover = null"
       >

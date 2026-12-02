@@ -147,6 +147,12 @@ export type Piece = {
     };
     status: 'pending' | 'generating' | 'valid' | 'invalid' | 'failed' | 'stale';
     source: 'llm' | 'manual';
+    /**
+     * The fields as a customer would receive them: the catalog's example customer, the plan's campaign values and an example tracked link filled in, and the SMS text followed by the opt-out line the sender adds. Missing when the catalog can't be read.
+     */
+    example?: {
+        [key: string]: string;
+    };
     problems: Array<Problem>;
     /**
      * Length of each field with placeholders at their longest, and its limit

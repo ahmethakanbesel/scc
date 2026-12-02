@@ -56,6 +56,7 @@ type Server struct {
 	audit     campaign.Auditor
 	opts      Options
 	log       *slog.Logger
+	examples  examples
 }
 
 // New returns the server.

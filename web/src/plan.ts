@@ -21,3 +21,10 @@ export function fallbackReach(p: Plan, r: Reach) {
   const onSecond = Math.max(r[second] - r.both, 0)
   return { first, second, onFirst, onSecond, none: Math.max(r.total - onFirst - onSecond, 0) }
 }
+
+/** About how many messages a send makes: one per reachable customer and channel, or one per customer with a fallback. */
+export function expectedMessages(p: Plan, r: Reach): number {
+  const f = fallbackReach(p, r)
+  if (f) return f.onFirst + f.onSecond
+  return p.channels.reduce((sum, c) => sum + r[c as Channel], 0)
+}

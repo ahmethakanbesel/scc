@@ -1,10 +1,11 @@
 <script setup lang="ts">
 import type { NavigationMenuItem } from '@nuxt/ui'
-import { computed } from 'vue'
+import { computed, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { useRoute, useRouter } from 'vue-router'
 import { api } from './api/client'
-import { setLocale, uiLocales, type Locale } from './i18n'
+import type { Settings } from './api/client'
+import { setLocale, setTimeZone, uiLocales, type Locale } from './i18n'
 import { can, session } from './session'
 
 const { t, locale } = useI18n()
@@ -23,6 +24,11 @@ const items = computed<NavigationMenuItem[]>(() =>
 )
 const tenants = computed(() => (session.me?.memberships ?? []).map((m) => ({ label: m.tenant_name, value: m.tenant_slug })))
 const role = computed(() => session.me?.memberships.find((m) => m.tenant_slug === tenant.value)?.role)
+
+// Dates and times follow the brand's time zone.
+watch([tenant, () => session.me?.id], ([slug, me]) => {
+  if (slug && me) api.get<Settings>(`/t/${slug}/settings`).then((s) => setTimeZone(s.timezone), () => {})
+}, { immediate: true })
 
 function switchTenant(slug: string) {
   router.push(`/t/${slug}/campaigns`)
@@ -44,7 +50,7 @@ async function logout() {
     <UDashboardGroup v-else unit="rem" :persistent="false">
       <UDashboardSidebar
         :default-size="15" :min-size="15" :max-size="15" :resizable="false" :collapsible="false" class="scc-rail"
-        :ui="{ root: 'border-e-0', header: 'h-16 px-4', body: 'px-3 gap-5', footer: 'px-3 py-3 border-t border-default flex-col items-stretch gap-2' }"
+        :ui="{ root: 'border-e-0', content: 'scc-rail', header: 'h-16 px-4', body: 'px-3 gap-5', footer: 'px-3 py-3 border-t border-default flex-col items-stretch gap-2' }"
       >
         <template #header>
           <RouterLink :to="`/t/${tenant}/campaigns`" class="flex items-center gap-2.5 min-w-0 rounded-md focus-visible:outline-2">

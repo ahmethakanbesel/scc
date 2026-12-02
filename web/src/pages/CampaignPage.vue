@@ -1,17 +1,20 @@
 <script setup lang="ts">
 import { useToast } from '@nuxt/ui/composables'
-import { computed, onMounted, reactive, ref } from 'vue'
+import { computed, nextTick, onMounted, reactive, ref } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { useRoute, useRouter } from 'vue-router'
-import { api, ApiError, idempotencyKey, postStream, type Campaign, type Piece, type PlanRevision, type Problem, type Reach } from '../api/client'
+import { api, ApiError, idempotencyKey, postStream, type Campaign, type Piece, type PlanRevision, type Problem, type Reach, type Settings } from '../api/client'
+import ConfirmDialog from '../components/ConfirmDialog.vue'
 import PieceCard from '../components/PieceCard.vue'
 import PlanProposal from '../components/PlanProposal.vue'
 import ProblemList from '../components/ProblemList.vue'
 import RevisionBox from '../components/RevisionBox.vue'
 import RuleView from '../components/RuleView.vue'
+import SendSummary from '../components/SendSummary.vue'
 import StatusBadge from '../components/StatusBadge.vue'
-import { channelsText, fallbackReach } from '../plan'
+import { channelsText, expectedMessages, fallbackReach } from '../plan'
 import { can } from '../session'
+import { parseStream } from '../stream'
 
 const { t, n, d } = useI18n()
 const route = useRoute()
@@ -25,7 +28,22 @@ const reach = ref<Reach | null>(null)
 const fallback = computed(() => (campaign.value?.plan && reach.value ? fallbackReach(campaign.value.plan, reach.value) : null))
 const error = ref('')
 const generating = ref(false)
+// Raw streamed replies per "language|variant": generation (streams) and revision proposals (revStreams).
 const streams = reactive<Record<string, string>>({})
+const revStreams = reactive<Record<string, string>>({})
+const parsed = computed(() => Object.fromEntries(Object.entries(streams).map(([k, v]) => [k, parseStream(v)])))
+const parsedRev = computed(() => Object.fromEntries(Object.entries(revStreams).map(([k, v]) => [k, parseStream(v)])))
+// Read aloud once per finished piece, not per streamed token.
+const announce = ref('')
+// "received" shows content as a customer gets it; "template" shows the placeholders.
+const view = ref<'received' | 'template'>('received')
+// Approve, launch and cancel each ask first (PRODUCT.md, principle 1).
+const confirming = ref<'approve' | 'launch' | 'cancel' | null>(null)
+const confirmOpen = computed({ get: () => confirming.value !== null, set: (v) => { if (!v) confirming.value = null } })
+const settings = ref<Settings | null>(null)
+const approvedHeading = ref<HTMLElement | null>(null)
+const messages = computed(() => (campaign.value?.plan && reach.value ? expectedMessages(campaign.value.plan, reach.value) : null))
+const hasContent = computed(() => !!campaign.value?.pieces.some((p) => Object.keys(p.fields).length))
 const editingRule = ref(false)
 const ruleText = ref('')
 const planProblems = ref<Problem[]>([])
@@ -125,6 +143,7 @@ async function generate(only?: { language: string; variant: string }) {
         const i = c.pieces.findIndex((x) => x.channel === p.channel && x.language === p.language && x.variant === p.variant)
         if (i >= 0) c.pieces[i] = p
         delete streams[`${p.language}|${p.variant}`]
+        announce.value = t('campaign.piece_written', { language: p.language.toUpperCase(), variant: p.variant, channel: t(`channel.${p.channel}`) })
       } else if (event === 'done') campaign.value = data.campaign
       else if (event === 'error') fail(new ApiError(500, data.code))
     })
@@ -174,11 +193,12 @@ async function proposeContent(instruction: string) {
   try {
     await postStream(`/t/${tenant}/campaigns/${id}/content/revise`, { instruction, only: variant ? [{ language, variant }] : [] }, (event, data) => {
       const key = `${data.language}|${data.variant}`
-      if (event === 'piece_started') streams[key] = ''
-      else if (event === 'delta') streams[key] = (streams[key] ?? '') + data.text
+      if (event === 'piece_started') revStreams[key] = ''
+      else if (event === 'delta') revStreams[key] = (revStreams[key] ?? '') + data.text
       else if (event === 'proposal') {
         proposals[key] = { pieces: data.pieces, code: data.code }
-        delete streams[key]
+        delete revStreams[key]
+        announce.value = t('revise.proposal_ready', { language: String(data.language).toUpperCase(), variant: data.variant })
       } else if (event === 'error') fail(new ApiError(500, data.code))
     })
     contentBox.value?.clear()
@@ -221,13 +241,24 @@ async function savePiece(p: Piece, fields: Record<string, string>) {
   }
 }
 
+function ask(action: 'approve' | 'launch' | 'cancel') {
+  confirming.value = action
+  if (action !== 'cancel' && !settings.value) {
+    api.get<Settings>(`/t/${tenant}/settings`).then((s) => (settings.value = s), () => {})
+  }
+}
+
 async function act(action: 'approve' | 'launch' | 'cancel') {
   busy.value = action
   try {
     const c = await api.post<Campaign>(`/t/${tenant}/campaigns/${id}/${action}`, { version: campaign.value!.version }, { 'Idempotency-Key': idempotencyKey() })
     campaign.value = c
+    confirming.value = null
     if (action === 'launch') router.push(`/t/${tenant}/campaigns/${id}/live`)
+    // The approve button is gone; focus moves to the step that replaced it.
+    if (action === 'approve') nextTick(() => approvedHeading.value?.focus())
   } catch (e) {
+    confirming.value = null
     fail(e)
     await load()
   } finally {
@@ -249,10 +280,14 @@ onMounted(load)
           <StatusBadge v-if="campaign" kind="campaign" :value="campaign.status" />
         </template>
         <template #right>
+          <UButton v-if="writable && campaign?.plan && !hasContent" icon="i-lucide-sparkles" :loading="generating" :label="t('campaign.write_all')" @click="generate()" />
           <template v-if="campaign && can(tenant, 'launch')">
-            <UButton v-if="campaign.status === 'ready'" icon="i-lucide-badge-check" :loading="busy === 'approve'" :label="t('campaign.approve')" @click="act('approve')" />
-            <UButton v-if="campaign.status === 'approved'" icon="i-lucide-send" :loading="busy === 'launch'" :label="campaign.plan?.schedule ? t('campaign.schedule') : t('campaign.launch')" @click="act('launch')" />
-            <UButton v-if="writable" variant="ghost" color="neutral" icon="i-lucide-ban" :loading="busy === 'cancel'" :label="t('campaign.cancel')" @click="act('cancel')" />
+            <UButton v-if="campaign.status === 'ready'" icon="i-lucide-badge-check" :label="t('campaign.review_approve')" @click="ask('approve')" />
+            <!-- On narrow screens the icon stands alone, so the campaign name keeps its room. -->
+            <UButton
+              v-if="writable" variant="ghost" color="neutral" icon="i-lucide-ban" :label="t('campaign.cancel')" :aria-label="t('campaign.cancel')"
+              :ui="{ label: 'hidden sm:inline' }" @click="ask('cancel')"
+            />
           </template>
         </template>
       </UDashboardNavbar>
@@ -260,8 +295,30 @@ onMounted(load)
 
     <template #body>
       <p v-if="error" class="text-error" role="alert">{{ t(error) }}</p>
-      <USkeleton v-else-if="!campaign" class="h-64 w-full" />
-      <div v-else class="space-y-4">
+      <div v-else-if="!campaign" class="mx-auto max-w-5xl space-y-4" :aria-label="t('common.loading')">
+        <USkeleton class="h-20 w-full" />
+        <div class="grid gap-4 lg:grid-cols-[minmax(0,1.4fr)_minmax(0,1fr)]"><USkeleton class="h-72" /><USkeleton class="h-72" /></div>
+        <USkeleton class="h-48 w-full" />
+      </div>
+      <div v-else class="mx-auto max-w-5xl space-y-4">
+        <p class="sr-only" aria-live="polite">{{ announce }}</p>
+        <section v-if="campaign.status === 'approved'" class="rounded border border-primary/40 bg-primary/5 p-5">
+          <div class="flex flex-wrap items-center justify-between gap-3">
+            <div>
+              <h2 ref="approvedHeading" tabindex="-1" class="flex items-center gap-1.5 text-[15px] font-semibold text-highlighted outline-none">
+                <UIcon name="i-lucide-badge-check" class="size-4 text-primary" />{{ t('launch.approved') }}
+              </h2>
+              <p class="mt-1 text-[13px] text-toned">
+                {{ campaign.approved_at ? t('launch.approved_at', { at: d(new Date(campaign.approved_at), 'short') }) : '' }}
+                {{ messages !== null ? t('launch.next', { n: n(messages, 'integer') }) : t('launch.next_unknown') }}
+              </p>
+            </div>
+            <UButton
+              v-if="can(tenant, 'launch')" icon="i-lucide-send"
+              :label="campaign.plan?.schedule ? t('launch.schedule_button') : t('launch.send_button')" @click="ask('launch')"
+            />
+          </div>
+        </section>
         <section class="rounded border border-default bg-default p-5">
           <h2 class="panel-title mb-2">{{ t('campaign.brief') }}</h2>
           <p class="whitespace-pre-line text-[13px] text-toned">{{ campaign.brief }}</p>
@@ -326,6 +383,7 @@ onMounted(load)
             <USkeleton v-else class="mx-5 my-3 h-16" />
             <div v-if="reach" class="space-y-2 p-5">
               <p class="text-[12px] text-muted">{{ fallback ? t('campaign.reach_fallback_note', { first: t(`channel.${fallback.first}`), second: t(`channel.${fallback.second}`) }) : t('campaign.reach_note') }}</p>
+              <p class="text-[12px] text-muted">{{ t('send.counted_at', { at: d(new Date(reach.as_of), 'short') }) }}</p>
               <div v-for="(count, lang) in reach.by_language" :key="lang" class="kv"><span class="text-muted">{{ String(lang).toUpperCase() }}</span><span class="kv-leader" /><span class="num">{{ n(count, 'integer') }}</span></div>
               <h3 class="panel-title mb-1 mt-4">{{ t('campaign.samples') }}</h3>
               <ul class="text-[13px]"><li v-for="s in reach.samples.slice(0, 6)" :key="s.customer_id">{{ s.first_name }} · {{ s.city }} · {{ s.language.toUpperCase() }}</li></ul>
@@ -345,13 +403,26 @@ onMounted(load)
         </section>
 
         <section v-if="campaign.plan" class="rounded border border-default bg-default">
-          <div class="flex items-center justify-between border-b border-default px-5 py-3">
+          <div class="flex flex-wrap items-center justify-between gap-3 border-b border-default px-5 py-3">
             <div>
               <h2 class="panel-title">{{ t('campaign.content') }}</h2>
               <p v-if="campaign.content_stale" class="mt-1 text-[12px] text-warning">{{ t('campaign.content_stale') }}</p>
             </div>
-            <UButton v-if="writable" icon="i-lucide-sparkles" :loading="generating" :label="campaign.pieces.some((p) => p.status !== 'pending') ? t('campaign.rewrite_all') : t('campaign.write_all')" @click="generate()" />
+            <div class="flex flex-wrap items-center gap-2">
+              <div v-if="hasContent" class="flex rounded border border-default p-0.5" role="group" :aria-label="t('content.view')">
+                <UButton
+                  v-for="v in (['received', 'template'] as const)" :key="v" size="xs" :variant="view === v ? 'soft' : 'ghost'" :color="view === v ? 'primary' : 'neutral'"
+                  :label="t(`content.view_${v}`)" :aria-pressed="view === v" @click="view = v"
+                />
+              </div>
+              <!-- Writing the first time is the page's next step, in the header; rewriting stays here. -->
+              <UButton
+                v-if="writable && hasContent" variant="soft" icon="i-lucide-sparkles" :loading="generating"
+                :label="t('campaign.rewrite_all')" @click="generate()"
+              />
+            </div>
           </div>
+          <p v-if="hasContent && view === 'received'" class="border-b border-default px-5 py-2 text-[12px] text-muted">{{ t('content.received_note') }}</p>
           <div v-if="writable && campaign.pieces.some((p) => Object.keys(p.fields).length)" class="flex flex-wrap items-start gap-2 border-b border-default px-5 py-3">
             <USelect v-model="contentScope" :items="scopeItems" class="w-48" :aria-label="t('revise.content_scope')" />
             <RevisionBox ref="contentBox" class="min-w-64 flex-1" :placeholder="t('revise.content_placeholder')" :busy="revisingContent" @submit="proposeContent" />
@@ -362,13 +433,20 @@ onMounted(load)
                 <h3 class="text-[13px] font-semibold text-highlighted">{{ row.lang.toUpperCase() }} · {{ t('campaign.variant', { key: row.variant.key }) }} <span class="font-normal text-muted">— {{ row.variant.angle }}</span></h3>
                 <UButton v-if="writable" size="xs" variant="ghost" icon="i-lucide-refresh-cw" :disabled="generating" :label="t('campaign.rewrite')" @click="generate({ language: row.lang, variant: row.variant.key })" />
               </div>
-              <div v-if="streams[`${row.lang}|${row.variant.key}`] !== undefined" class="mb-3 rounded bg-muted p-3 font-mono text-[12px] text-toned" aria-live="polite">
-                {{ streams[`${row.lang}|${row.variant.key}`] }}<span class="caret" />
-              </div>
               <div class="grid gap-3 lg:grid-cols-2">
-                <PieceCard v-for="p in row.pieces" :key="p.channel" :piece="p" :editable="!!writable" @save="(f) => savePiece(p, f)" />
+                <PieceCard
+                  v-for="p in row.pieces" :key="p.channel" :piece="p" :editable="!!writable && !generating" :received="view === 'received'"
+                  :streaming="streams[`${row.lang}|${row.variant.key}`] !== undefined ? (parsed[`${row.lang}|${row.variant.key}`]?.[p.channel] ?? {}) : undefined"
+                  @save="(f) => savePiece(p, f)"
+                />
               </div>
-              <div v-if="proposals[`${row.lang}|${row.variant.key}`]" class="mt-3 rounded border border-primary/40 bg-primary/5 p-3" aria-live="polite">
+              <div v-if="revStreams[`${row.lang}|${row.variant.key}`] !== undefined" class="mt-3 rounded border border-primary/40 bg-primary/5 p-3">
+                <h4 class="panel-title mb-2 flex items-center gap-1.5"><UIcon name="i-lucide-sparkles" class="size-3.5" />{{ t('revise.proposing') }}</h4>
+                <div class="grid gap-3 lg:grid-cols-2">
+                  <PieceCard v-for="p in row.pieces" :key="p.channel" :piece="p" :editable="false" :streaming="parsedRev[`${row.lang}|${row.variant.key}`]?.[p.channel] ?? {}" />
+                </div>
+              </div>
+              <div v-if="proposals[`${row.lang}|${row.variant.key}`]" class="mt-3 rounded border border-primary/40 bg-primary/5 p-3">
                 <div class="mb-2 flex items-center justify-between gap-2">
                   <h4 class="panel-title flex items-center gap-1.5"><UIcon name="i-lucide-sparkles" class="size-3.5" />{{ t('revise.proposed_content') }}</h4>
                   <div v-if="proposals[`${row.lang}|${row.variant.key}`]!.pieces.length" class="flex gap-2">
@@ -378,13 +456,26 @@ onMounted(load)
                 </div>
                 <p v-if="proposals[`${row.lang}|${row.variant.key}`]!.code" class="text-[13px] text-error" role="alert">{{ t(`error.${proposals[`${row.lang}|${row.variant.key}`]!.code}`) }}</p>
                 <div class="grid gap-3 lg:grid-cols-2">
-                  <PieceCard v-for="p in proposals[`${row.lang}|${row.variant.key}`]!.pieces" :key="p.channel" :piece="p" :editable="false" />
+                  <PieceCard v-for="p in proposals[`${row.lang}|${row.variant.key}`]!.pieces" :key="p.channel" :piece="p" :editable="false" :received="false" />
                 </div>
               </div>
             </div>
           </div>
         </section>
       </div>
+
+      <ConfirmDialog
+        v-if="campaign?.plan" v-model:open="confirmOpen"
+        :title="confirming === 'approve' ? t('approve.title') : confirming === 'launch' ? t('launch.title') : t('cancel.title')"
+        :description="confirming === 'approve' ? t('approve.description') : confirming === 'launch' ? t('launch.description') : t('cancel.description')"
+        :confirm-label="confirming === 'approve' ? t('campaign.approve') : confirming === 'launch' ? (campaign.plan.schedule ? t('campaign.schedule') : t('campaign.launch')) : t('campaign.cancel')"
+        :color="confirming === 'cancel' ? 'error' : 'primary'"
+        :icon="confirming === 'approve' ? 'i-lucide-badge-check' : confirming === 'launch' ? 'i-lucide-send' : 'i-lucide-ban'"
+        :busy="busy === confirming"
+        @confirm="act(confirming!)"
+      >
+        <SendSummary v-if="confirming !== 'cancel'" :campaign="campaign" :reach="reach" :settings="settings" />
+      </ConfirmDialog>
     </template>
   </UDashboardPanel>
 </template>

@@ -1,8 +1,9 @@
 <script setup lang="ts">
 import { useToast } from '@nuxt/ui/composables'
-import { onMounted, ref } from 'vue'
+import { computed, onMounted, ref } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { api, ApiError, type IngestKey, type NewIngestKey } from '../api/client'
+import ConfirmDialog from './ConfirmDialog.vue'
 
 const props = defineProps<{ tenant: string }>()
 const { t, d } = useI18n()
@@ -23,9 +24,20 @@ async function create() {
     toast.add({ title: t(`error.${e instanceof ApiError ? e.code : 'internal'}`), color: 'error' })
   }
 }
-async function revoke(id: string) {
-  await api.delete(`/t/${props.tenant}/ingest-keys/${id}`).catch(() => undefined)
-  await load()
+const revoking = ref<IngestKey | null>(null)
+const revokeOpen = computed({ get: () => revoking.value !== null, set: (v) => { if (!v) revoking.value = null } })
+const busy = ref(false)
+async function revoke() {
+  busy.value = true
+  try {
+    await api.delete(`/t/${props.tenant}/ingest-keys/${revoking.value!.id}`)
+    revoking.value = null
+  } catch (e) {
+    toast.add({ title: t(`error.${e instanceof ApiError ? e.code : 'internal'}`), color: 'error' })
+  } finally {
+    busy.value = false
+    await load()
+  }
 }
 onMounted(load)
 </script>
@@ -50,11 +62,15 @@ onMounted(load)
           <td class="py-2 font-mono text-[12px]">{{ k.id }}</td>
           <td class="num py-2">{{ k.revoked_at ? t('keys.revoked') : k.last_used_at ? d(new Date(k.last_used_at), 'short') : t('keys.never') }}</td>
           <td class="py-2 text-end">
-            <UButton v-if="!k.revoked_at" size="xs" variant="ghost" color="error" :label="t('keys.revoke')" @click="revoke(k.id)" />
+            <UButton v-if="!k.revoked_at" size="xs" variant="ghost" color="error" :label="t('keys.revoke')" @click="revoking = k" />
           </td>
         </tr>
       </tbody>
     </table>
+    <ConfirmDialog
+      v-if="revoking" v-model:open="revokeOpen" :title="t('keys.revoke_title', { name: revoking.name })" :description="t('keys.revoke_description')"
+      :confirm-label="t('keys.revoke')" color="error" :busy="busy" @confirm="revoke"
+    />
     <form class="flex gap-2" @submit.prevent="create">
       <UInput v-model="name" :placeholder="t('keys.name_placeholder')" :aria-label="t('keys.name')" class="flex-1" required />
       <UButton type="submit" icon="i-lucide-key-round" :label="t('keys.create')" :disabled="!name.trim()" />

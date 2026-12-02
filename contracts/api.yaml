@@ -932,6 +932,13 @@ components:
           additionalProperties: { type: string }
         status: { type: string, enum: [pending, generating, valid, invalid, failed, stale] }
         source: { type: string, enum: [llm, manual] }
+        example:
+          type: object
+          additionalProperties: { type: string }
+          description: >-
+            The fields as a customer would receive them: the catalog's example customer, the plan's
+            campaign values and an example tracked link filled in, and the SMS text followed by the
+            opt-out line the sender adds. Missing when the catalog can't be read.
         problems:
           type: array
           items: { $ref: "#/components/schemas/Problem" }
