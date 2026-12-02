@@ -10,7 +10,7 @@ import (
 	"github.com/google/uuid"
 
 	"github.com/ahmethakanbesel/smart-campaign-composer/internal/api/access"
-	"github.com/ahmethakanbesel/smart-campaign-composer/internal/ingestkey"
+	"github.com/ahmethakanbesel/smart-campaign-composer/internal/domain/ingestkey"
 	"github.com/ahmethakanbesel/smart-campaign-composer/internal/platform/tenant"
 )
 

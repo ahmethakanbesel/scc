@@ -3,7 +3,7 @@ package emailhtml_test
 import (
 	"testing"
 
-	"github.com/ahmethakanbesel/smart-campaign-composer/internal/emailhtml"
+	"github.com/ahmethakanbesel/smart-campaign-composer/internal/domain/emailhtml"
 )
 
 func TestClean(t *testing.T) {

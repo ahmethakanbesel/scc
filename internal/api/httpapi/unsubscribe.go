@@ -11,8 +11,8 @@ import (
 
 	"golang.org/x/time/rate"
 
+	"github.com/ahmethakanbesel/smart-campaign-composer/internal/domain/unsubscribe"
 	"github.com/ahmethakanbesel/smart-campaign-composer/internal/platform/tenant"
-	"github.com/ahmethakanbesel/smart-campaign-composer/internal/unsubscribe"
 )
 
 // Suppressor records opt-outs in the sender.

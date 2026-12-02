@@ -6,7 +6,7 @@ import (
 
 	"github.com/google/uuid"
 
-	"github.com/ahmethakanbesel/smart-campaign-composer/internal/unsubscribe"
+	"github.com/ahmethakanbesel/smart-campaign-composer/internal/domain/unsubscribe"
 )
 
 var key = []byte("test-key")

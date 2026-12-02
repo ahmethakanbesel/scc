@@ -3,7 +3,7 @@ package dispatch
 import (
 	"html"
 
-	"github.com/ahmethakanbesel/smart-campaign-composer/internal/emailhtml"
+	"github.com/ahmethakanbesel/smart-campaign-composer/internal/domain/emailhtml"
 
 	"strconv"
 	"strings"

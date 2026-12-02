@@ -3,7 +3,7 @@ package ingestkey_test
 import (
 	"testing"
 
-	"github.com/ahmethakanbesel/smart-campaign-composer/internal/ingestkey"
+	"github.com/ahmethakanbesel/smart-campaign-composer/internal/domain/ingestkey"
 )
 
 func TestNewParseMatch(t *testing.T) {

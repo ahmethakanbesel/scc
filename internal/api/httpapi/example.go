@@ -8,8 +8,8 @@ import (
 	"github.com/ahmethakanbesel/smart-campaign-composer/internal/api/campaign"
 	"github.com/ahmethakanbesel/smart-campaign-composer/internal/api/composer"
 	"github.com/ahmethakanbesel/smart-campaign-composer/internal/api/senderclient"
-	"github.com/ahmethakanbesel/smart-campaign-composer/internal/emailhtml"
-	"github.com/ahmethakanbesel/smart-campaign-composer/internal/personalize"
+	"github.com/ahmethakanbesel/smart-campaign-composer/internal/domain/emailhtml"
+	"github.com/ahmethakanbesel/smart-campaign-composer/internal/domain/personalize"
 )
 
 // examples keeps the catalog's placeholder examples. The catalog is fixed while the services run, so

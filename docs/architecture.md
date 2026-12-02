@@ -265,13 +265,15 @@ internal/
   gen/<name>api/              # generated: strict servers, Go clients, models
   platform/                   # technical building blocks (config, logging, httpx, pg, ch, valkey,
                               #   jobs, retry, breaker, buildinfo, migrate, llmjson)
-  personalize/                # Liquid subset: shared by api and sender
+  domain/                     # formats shared by more than one binary:
+    personalize/  emailhtml/  unsubscribe/  ingestkey/
   api/                        # user, auth, campaign, composer, llm/{anthropic,recorder}, settings,
                               #   audit, live, segclient, senderclient, pgstore, httpapi
   sender/                     # dispatch, fanout, message, delivery, quiethours, ratelimit, tracking,
                               #   provider, segclient, pgstore, httpapi
   segmentation/               # catalog, rule, audience, snapshot, ingest, chstore, httpapi
-  mockprovider/  mockllm/  simulator/
+  app/                        # a binary's own code and wiring
+    seed/  simulator/  mockprovider/  mockllm/
 test/eval/  test/integration/
 build/                        # Dockerfiles, Caddyfile
 web/                          # Vue app (Bun); UI strings in src/i18n/locales/{en,tr}.json

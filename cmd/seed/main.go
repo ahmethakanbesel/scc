@@ -6,9 +6,9 @@ import (
 	"fmt"
 	"os"
 
+	"github.com/ahmethakanbesel/smart-campaign-composer/internal/app/seed"
 	"github.com/ahmethakanbesel/smart-campaign-composer/internal/platform/config"
 	"github.com/ahmethakanbesel/smart-campaign-composer/internal/platform/logging"
-	"github.com/ahmethakanbesel/smart-campaign-composer/internal/seed"
 )
 
 func main() {

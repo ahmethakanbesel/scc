@@ -16,7 +16,7 @@ import (
 
 	"github.com/ahmethakanbesel/smart-campaign-composer/internal/api/composer"
 	"github.com/ahmethakanbesel/smart-campaign-composer/internal/api/llm/anthropic"
-	"github.com/ahmethakanbesel/smart-campaign-composer/internal/mockllm"
+	"github.com/ahmethakanbesel/smart-campaign-composer/internal/app/mockllm"
 	"github.com/ahmethakanbesel/smart-campaign-composer/internal/segmentation/catalog"
 	"github.com/ahmethakanbesel/smart-campaign-composer/internal/segmentation/rule"
 )

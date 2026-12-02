@@ -7,8 +7,8 @@ import (
 	"strings"
 	"unicode/utf8"
 
-	"github.com/ahmethakanbesel/smart-campaign-composer/internal/emailhtml"
-	"github.com/ahmethakanbesel/smart-campaign-composer/internal/personalize"
+	"github.com/ahmethakanbesel/smart-campaign-composer/internal/domain/emailhtml"
+	"github.com/ahmethakanbesel/smart-campaign-composer/internal/domain/personalize"
 )
 
 // Email field limits (FEATURES.md, F4).

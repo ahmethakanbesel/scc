@@ -12,7 +12,7 @@ import (
 
 	"github.com/google/uuid"
 
-	"github.com/ahmethakanbesel/smart-campaign-composer/internal/ingestkey"
+	"github.com/ahmethakanbesel/smart-campaign-composer/internal/domain/ingestkey"
 	"github.com/ahmethakanbesel/smart-campaign-composer/internal/platform/internaltoken"
 	"github.com/ahmethakanbesel/smart-campaign-composer/internal/platform/tenant"
 	"github.com/ahmethakanbesel/smart-campaign-composer/internal/segmentation/httpapi"

@@ -8,7 +8,7 @@ import (
 	"fmt"
 	"os"
 
-	"github.com/ahmethakanbesel/smart-campaign-composer/internal/mockprovider"
+	"github.com/ahmethakanbesel/smart-campaign-composer/internal/app/mockprovider"
 	"github.com/ahmethakanbesel/smart-campaign-composer/internal/platform/config"
 	"github.com/ahmethakanbesel/smart-campaign-composer/internal/platform/run"
 )

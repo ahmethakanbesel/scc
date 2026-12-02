@@ -15,10 +15,10 @@ import (
 
 	"github.com/google/uuid"
 
+	"github.com/ahmethakanbesel/smart-campaign-composer/internal/domain/unsubscribe"
 	"github.com/ahmethakanbesel/smart-campaign-composer/internal/platform/tenant"
 	"github.com/ahmethakanbesel/smart-campaign-composer/internal/sender/delivery"
 	"github.com/ahmethakanbesel/smart-campaign-composer/internal/sender/dispatch"
-	"github.com/ahmethakanbesel/smart-campaign-composer/internal/unsubscribe"
 )
 
 // FreezeJob freezes a dispatch at its start time.

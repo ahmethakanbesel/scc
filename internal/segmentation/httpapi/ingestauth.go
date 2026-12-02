@@ -14,7 +14,7 @@ import (
 	"github.com/go-redis/redis_rate/v10"
 	"golang.org/x/time/rate"
 
-	"github.com/ahmethakanbesel/smart-campaign-composer/internal/ingestkey"
+	"github.com/ahmethakanbesel/smart-campaign-composer/internal/domain/ingestkey"
 	"github.com/ahmethakanbesel/smart-campaign-composer/internal/platform/httpx"
 	"github.com/ahmethakanbesel/smart-campaign-composer/internal/platform/internaltoken"
 	"github.com/ahmethakanbesel/smart-campaign-composer/internal/platform/tenant"

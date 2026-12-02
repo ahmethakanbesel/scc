@@ -11,14 +11,14 @@ import (
 
 	"github.com/google/uuid"
 
+	"github.com/ahmethakanbesel/smart-campaign-composer/internal/app/seed"
+	"github.com/ahmethakanbesel/smart-campaign-composer/internal/domain/ingestkey"
 	seg "github.com/ahmethakanbesel/smart-campaign-composer/internal/gen/segmentationapi"
 	snd "github.com/ahmethakanbesel/smart-campaign-composer/internal/gen/senderapi"
-	"github.com/ahmethakanbesel/smart-campaign-composer/internal/ingestkey"
 	"github.com/ahmethakanbesel/smart-campaign-composer/internal/platform/httpx"
 	"github.com/ahmethakanbesel/smart-campaign-composer/internal/platform/internaltoken"
 	"github.com/ahmethakanbesel/smart-campaign-composer/internal/platform/run"
 	"github.com/ahmethakanbesel/smart-campaign-composer/internal/platform/tenant"
-	"github.com/ahmethakanbesel/smart-campaign-composer/internal/seed"
 )
 
 var products = []string{"Kablosuz Kulaklık", "Spor Ayakkabı", "Deri Ceket", "Akıllı Saat", "Sırt Çantası"}

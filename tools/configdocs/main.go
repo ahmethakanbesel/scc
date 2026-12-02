@@ -12,13 +12,13 @@ import (
 	"strings"
 
 	"github.com/ahmethakanbesel/smart-campaign-composer/internal/api"
-	"github.com/ahmethakanbesel/smart-campaign-composer/internal/mockllm"
-	"github.com/ahmethakanbesel/smart-campaign-composer/internal/mockprovider"
+	"github.com/ahmethakanbesel/smart-campaign-composer/internal/app/mockllm"
+	"github.com/ahmethakanbesel/smart-campaign-composer/internal/app/mockprovider"
+	"github.com/ahmethakanbesel/smart-campaign-composer/internal/app/seed"
+	"github.com/ahmethakanbesel/smart-campaign-composer/internal/app/simulator"
 	"github.com/ahmethakanbesel/smart-campaign-composer/internal/platform/config"
-	"github.com/ahmethakanbesel/smart-campaign-composer/internal/seed"
 	"github.com/ahmethakanbesel/smart-campaign-composer/internal/segmentation"
 	"github.com/ahmethakanbesel/smart-campaign-composer/internal/sender"
-	"github.com/ahmethakanbesel/smart-campaign-composer/internal/simulator"
 )
 
 type service struct {

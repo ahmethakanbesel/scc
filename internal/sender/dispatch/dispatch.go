@@ -14,8 +14,8 @@ import (
 
 	"github.com/google/uuid"
 
-	"github.com/ahmethakanbesel/smart-campaign-composer/internal/emailhtml"
-	"github.com/ahmethakanbesel/smart-campaign-composer/internal/personalize"
+	"github.com/ahmethakanbesel/smart-campaign-composer/internal/domain/emailhtml"
+	"github.com/ahmethakanbesel/smart-campaign-composer/internal/domain/personalize"
 )
 
 // Status of a dispatch (docs/architecture.md, Dispatch state machine).

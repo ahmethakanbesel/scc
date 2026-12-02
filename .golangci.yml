@@ -110,7 +110,7 @@ linters:
             - pkg: github.com/ahmethakanbesel/smart-campaign-composer/internal/api/senderclient
               desc: the composer must not reach customer data (DECISIONS.md, 28)
         platform:
-          files: ["**/internal/platform/**", "**/internal/personalize/**"]
+          files: ["**/internal/platform/**", "**/internal/domain/personalize/**"]
           deny:
             - pkg: github.com/ahmethakanbesel/smart-campaign-composer/internal/api
               desc: platform holds no domain rules
@@ -139,10 +139,12 @@ linters:
       # Places that check access before vouching for a tenant: the api's tenant middleware (URL slug
       # plus membership), the seed command, the api's and sender's job workers and the feeder (tenant from the job),
       # and provider callbacks (tenant from a reference we signed).
-      - path: ^internal/api/httpapi/(server|unsubscribe|ingestkeys)\.go$|^internal/seed/|^internal/sender/httpapi/|^internal/sender/workers\.go$|^internal/api/workers\.go$|^internal/sender/feeder/|^internal/simulator/|^internal/api/retention\.go$
+      - path: ^internal/api/httpapi/(server|unsubscribe|ingestkeys)\.go$|^internal/app/seed/|^internal/sender/httpapi/|^internal/sender/workers\.go$|^internal/api/workers\.go$|^internal/sender/feeder/|^internal/app/simulator/|^internal/api/retention\.go$
         linters: [forbidigo]
         text: tenant\.Trusted
-      - path: ^cmd/|^internal/[^/]+/[^/]+\.go$|^internal/platform/
+      # Wiring: cmd, each binary's root files (internal/app/<binary>/, and the api, sender and
+      # segmentation roots until they move there) and platform.
+      - path: ^cmd/|^internal/[^/]+/[^/]+\.go$|^internal/app/[^/]+/[^/]+\.go$|^internal/platform/
         linters: [forbidigo]
         text: time\.Now
 

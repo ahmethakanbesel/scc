@@ -30,7 +30,10 @@ project, databases, `scc_` metrics, `scc_session` cookie).
 - `prompts/<id>/v<n>/`: versioned prompts. Changing a prompt means a new version directory.
 - `internal/gen/`: generated code. Do not edit.
 - `internal/platform/`: technical building blocks only, no domain rules.
-- `internal/personalize/`: Liquid subset shared by api and sender.
+- `internal/domain/{personalize,emailhtml,unsubscribe,ingestkey}/`: formats shared by more than one
+  binary (Liquid subset, email HTML, signed unsubscribe links, ingest keys).
+- `internal/app/<binary>/`: a binary's own code and wiring (`seed`, `simulator`, `mockllm`,
+  `mockprovider`).
 - `internal/{api,sender,segmentation}/`: one package per domain concept, plus adapters
   (`pgstore`, `chstore`, `httpapi`, `*client`, `llm/*`).
 - `web/`: Vue app, managed with Bun (`bun install`, `bun run …`). Never use npm or yarn.

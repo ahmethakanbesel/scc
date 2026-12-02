@@ -11,8 +11,8 @@ import (
 	"github.com/google/uuid"
 
 	"github.com/ahmethakanbesel/smart-campaign-composer/internal/api/httpapi"
+	"github.com/ahmethakanbesel/smart-campaign-composer/internal/domain/unsubscribe"
 	"github.com/ahmethakanbesel/smart-campaign-composer/internal/platform/tenant"
-	"github.com/ahmethakanbesel/smart-campaign-composer/internal/unsubscribe"
 )
 
 type recordingSender struct{ got []string }

@@ -6,7 +6,7 @@ import (
 
 	"github.com/google/go-cmp/cmp"
 
-	"github.com/ahmethakanbesel/smart-campaign-composer/internal/personalize"
+	"github.com/ahmethakanbesel/smart-campaign-composer/internal/domain/personalize"
 )
 
 var maxLens = map[string]int{"first_name": 20, "city": 20, "link": 21}

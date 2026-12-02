@@ -10,8 +10,8 @@ import (
 	"github.com/ahmethakanbesel/smart-campaign-composer/internal/api/campaign"
 	"github.com/ahmethakanbesel/smart-campaign-composer/internal/api/composer"
 	"github.com/ahmethakanbesel/smart-campaign-composer/internal/api/settings"
+	"github.com/ahmethakanbesel/smart-campaign-composer/internal/domain/personalize"
 	api "github.com/ahmethakanbesel/smart-campaign-composer/internal/gen/publicapi"
-	"github.com/ahmethakanbesel/smart-campaign-composer/internal/personalize"
 )
 
 // ListCampaigns lists campaigns.

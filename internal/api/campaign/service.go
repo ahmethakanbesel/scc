@@ -11,7 +11,7 @@ import (
 
 	"github.com/ahmethakanbesel/smart-campaign-composer/internal/api/access"
 	"github.com/ahmethakanbesel/smart-campaign-composer/internal/api/composer"
-	"github.com/ahmethakanbesel/smart-campaign-composer/internal/emailhtml"
+	"github.com/ahmethakanbesel/smart-campaign-composer/internal/domain/emailhtml"
 	"github.com/ahmethakanbesel/smart-campaign-composer/internal/platform/tenant"
 )
 
