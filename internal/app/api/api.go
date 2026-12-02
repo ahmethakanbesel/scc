@@ -52,7 +52,7 @@ func New(ctx context.Context, cfg *Config, env run.Env) ([]run.Component, error)
 	})
 	breakers.Register(env.Registry)
 	llm := guard.New(recorder.New(anthropic.New(anthropic.Options{
-		APIKey: cfg.AnthropicAPIKey, BaseURL: cfg.AnthropicBaseURL, MaxRetries: cfg.LLMSDKMaxRetries,
+		APIKey: cfg.AnthropicAPIKey, BaseURL: cfg.LLMBaseURL(), MaxRetries: cfg.LLMSDKMaxRetries,
 		Timeout: cfg.LLMTimeout, Fallbacks: cfg.LLMFallbacks,
 	}, now), db, cfg.LLMProvider, env.Registry, env.Log), breakers)
 	comp := newComposer(llm, seg, cfg)

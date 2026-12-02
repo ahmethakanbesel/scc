@@ -31,7 +31,8 @@ type Config struct {
 
 	LLMProvider             string        `env:"LLM_PROVIDER" default:"anthropic"`
 	AnthropicAPIKey         string        `env:"ANTHROPIC_API_KEY" required:"prod" desc:"Read from .env"`
-	AnthropicBaseURL        string        `env:"ANTHROPIC_BASE_URL" default:"http://mockllm:8080" prod:"" desc:"Empty uses the real Claude API"`
+	AnthropicBaseURL        string        `env:"ANTHROPIC_BASE_URL" desc:"Overrides the endpoint; empty means the real API with a key, the mock LLM without one"`
+	MockLLMURL              string        `env:"MOCK_LLM_URL" default:"http://mockllm:8080" prod:"" desc:"Used when ANTHROPIC_API_KEY is empty"`
 	LLMModelPlan            string        `env:"LLM_MODEL_PLAN" default:"claude-sonnet-5-5" desc:"Model for plan extraction"`
 	LLMModelContent         string        `env:"LLM_MODEL_CONTENT" default:"claude-sonnet-5-5" desc:"Model for content generation"`
 	LLMEffortPlan           string        `env:"LLM_EFFORT_PLAN" default:"medium" desc:"low, medium or high"`
@@ -69,8 +70,22 @@ func (c *Config) Validate(stage config.Stage) error {
 	if c.MaxVariants < 1 || c.MaxVariants > 26 {
 		errs = append(errs, fmt.Errorf("MAX_VARIANTS: %d is outside 1..26", c.MaxVariants))
 	}
-	if stage == config.Prod && strings.Contains(c.AnthropicBaseURL, "mockllm") {
+	if stage == config.Prod && strings.Contains(c.LLMBaseURL(), "mockllm") {
 		errs = append(errs, errors.New("ANTHROPIC_BASE_URL: a mock is not allowed in prod"))
 	}
 	return errors.Join(errs...)
+}
+
+// LLMBaseURL is the endpoint the Anthropic adapter calls. ANTHROPIC_BASE_URL wins when set; otherwise
+// a key means the real Claude API (empty) and no key means the mock LLM, so setting only the key in .env
+// is enough to switch.
+func (c *Config) LLMBaseURL() string {
+	switch {
+	case c.AnthropicBaseURL != "":
+		return c.AnthropicBaseURL
+	case c.AnthropicAPIKey != "":
+		return ""
+	default:
+		return c.MockLLMURL
+	}
 }

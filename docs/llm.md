@@ -172,8 +172,9 @@ type LLM interface {
 ```
 
 - `client/llm/anthropic` implements it with the official Go SDK (`anthropic-sdk-go/v2`).
-- The mock LLM imitates the Messages API, so it is reached through the same adapter by setting
-  `ANTHROPIC_BASE_URL`.
+- The mock LLM imitates the Messages API, so it is reached through the same adapter. Without
+  `ANTHROPIC_API_KEY` the api calls the mock (`MOCK_LLM_URL`); with a key it calls the real API;
+  `ANTHROPIC_BASE_URL` overrides both.
 - `client/llm/recorder` wraps any implementation and writes `llm_calls` and metrics.
 - Provider-specific features (prompt caching, effort, refusals) stay inside the adapter.
 

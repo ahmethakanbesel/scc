@@ -231,7 +231,9 @@ inside tags and is treated as data. The system prompt stays the same between cal
 
 **Decision.** The composer depends on a small `LLM` interface (generate, stream). The Anthropic adapter
 uses the official Go SDK. The mock LLM imitates the Messages API, so it is reached through the same
-adapter with `ANTHROPIC_BASE_URL`. A recording wrapper writes `llm_calls` and metrics for any provider.
+adapter. Which endpoint it calls follows from `.env`: `ANTHROPIC_BASE_URL` when set, otherwise the real
+API when `ANTHROPIC_API_KEY` is set and the mock LLM (`MOCK_LLM_URL`) when it isn't. Setting only the key
+is enough to switch, as the case asks. A recording wrapper writes `llm_calls` and metrics for any provider.
 
 **Why.** Anthropic's OpenAI-compatible endpoint is meant for trying Claude out and doesn't expose all
 features. Our own interface keeps provider-specific features (caching, effort, refusals) inside the

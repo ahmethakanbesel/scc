@@ -55,7 +55,7 @@ func run() error {
 # Compose sets the values every service needs; set only what you want to change. Values shown are the
 # dev defaults (see docs/configuration.md for test and prod).
 
-# Leave empty to use the mock LLM. To use the real Claude API, set the key and ANTHROPIC_BASE_URL=.
+# Leave empty to use the mock LLM. Set it to use the real Claude API; nothing else needs to change.
 ANTHROPIC_API_KEY=
 `)
 	seen := map[string]bool{"ANTHROPIC_API_KEY": true}

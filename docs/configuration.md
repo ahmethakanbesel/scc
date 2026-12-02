@@ -10,7 +10,7 @@ from the code.
 1. Defaults in code.
 2. Defaults for the stage selected by `APP_ENV` (`dev`, `test`, `prod`).
 3. Environment variables override both. A variable set to an empty value stays empty, which switches
-   features such as `ANTHROPIC_BASE_URL` or `LLM_FALLBACKS` off.
+   features such as `LLM_FALLBACKS` off.
 4. The result is checked. **prod refuses to start** if a value marked *required* is missing or a mock is
    configured.
 
@@ -86,7 +86,8 @@ In the tables below, **Default** is the `dev` value; the **Stage** column lists 
 | `SENDER_URL` | `http://sender:8080` | | |
 | `LLM_PROVIDER` | `anthropic` | | Room for other providers |
 | `ANTHROPIC_API_KEY` | empty | prod **required** | Read from `.env` |
-| `ANTHROPIC_BASE_URL` | `http://mockllm:8080` | prod empty; a mock URL is refused | Leave empty in dev to use the real Claude |
+| `ANTHROPIC_BASE_URL` | empty | a mock URL is refused in prod | Overrides the endpoint. When empty, a key means the real Claude API and no key means `MOCK_LLM_URL` |
+| `MOCK_LLM_URL` | `http://mockllm:8080` | prod empty | Used only when `ANTHROPIC_API_KEY` and `ANTHROPIC_BASE_URL` are empty |
 | `LLM_MODEL_PLAN` | `claude-sonnet-5-5` | | Model for plan extraction (DECISIONS.md, 35) |
 | `LLM_MODEL_CONTENT` | `claude-sonnet-5-5` | | Model for content generation |
 | `LLM_EFFORT_PLAN` | `medium` | | `low`, `medium`, `high` |

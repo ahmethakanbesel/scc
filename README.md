@@ -31,9 +31,9 @@ The seed creates two brands (`acme-moda`, `beta-market`) with 5,000 customers ea
 the simulator keeps adding activity and a few opt-outs. Seeded quiet hours are 22:00–09:00 (Istanbul),
 so at night messages wait on the dashboard until morning; change them under Settings.
 
-**Using the real Claude API.** In `.env`, set `ANTHROPIC_API_KEY=…` and add an empty
-`ANTHROPIC_BASE_URL=` line (it defaults to the mock LLM; an empty value means the real API), then
-restart the stack.
+**Using the real Claude API.** In `.env`, set `ANTHROPIC_API_KEY=…` and restart the stack. Without a
+key the api uses the mock LLM. `make smoke` and `make e2e` expect the mock LLM, so run them without
+a key, or with `ANTHROPIC_BASE_URL=http://mockllm:8080` to keep the mock while a key is set.
 
 ### Tests and checks
 
