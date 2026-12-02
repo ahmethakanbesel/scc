@@ -54,12 +54,14 @@ linters:
           msg: inject the clock (now func() time.Time)
     depguard:
       rules:
-        # Domain packages: everything under a service except its adapters and wiring.
+        # Domain and use-case code: domain/ and service/ in the layered layout (DECISIONS.md, 42), and
+        # the concept packages of services not moved yet.
         domain:
           files:
+            - "**/internal/domain/**"
+            - "**/internal/service/**"
             - "**/internal/api/*/**"
             - "**/internal/sender/*/**"
-            - "**/internal/segmentation/*/**"
             - "!**/pgstore/**"
             - "!**/chstore/**"
             - "!**/httpapi/**"
@@ -84,24 +86,71 @@ linters:
         api:
           files: ["**/internal/api/**"]
           deny:
-            - pkg: github.com/ahmethakanbesel/smart-campaign-composer/internal/sender
+            - pkg: github.com/ahmethakanbesel/smart-campaign-composer/internal/domain/segmentation
               desc: services never import each other
-            - pkg: github.com/ahmethakanbesel/smart-campaign-composer/internal/segmentation
+            - pkg: github.com/ahmethakanbesel/smart-campaign-composer/internal/service/segmentation
+              desc: services never import each other
+            - pkg: github.com/ahmethakanbesel/smart-campaign-composer/internal/repository/segmentation
+              desc: services never import each other
+            - pkg: github.com/ahmethakanbesel/smart-campaign-composer/internal/httpapi/v1/segmentation
+              desc: services never import each other
+            - pkg: github.com/ahmethakanbesel/smart-campaign-composer/internal/sender
               desc: services never import each other
         sender:
           files: ["**/internal/sender/**"]
           deny:
+            - pkg: github.com/ahmethakanbesel/smart-campaign-composer/internal/domain/segmentation
+              desc: services never import each other
+            - pkg: github.com/ahmethakanbesel/smart-campaign-composer/internal/service/segmentation
+              desc: services never import each other
+            - pkg: github.com/ahmethakanbesel/smart-campaign-composer/internal/repository/segmentation
+              desc: services never import each other
+            - pkg: github.com/ahmethakanbesel/smart-campaign-composer/internal/httpapi/v1/segmentation
+              desc: services never import each other
             - pkg: github.com/ahmethakanbesel/smart-campaign-composer/internal/api
               desc: services never import each other
-            - pkg: github.com/ahmethakanbesel/smart-campaign-composer/internal/segmentation
-              desc: services never import each other
         segmentation:
-          files: ["**/internal/segmentation/**"]
+          files:
+            - "**/internal/domain/segmentation/**"
+            - "**/internal/service/segmentation/**"
+            - "**/internal/repository/segmentation/**"
+            - "**/internal/repository/schema/segmentation/**"
+            - "**/internal/httpapi/v1/segmentation/**"
+            - "**/internal/app/segmentation/**"
           deny:
             - pkg: github.com/ahmethakanbesel/smart-campaign-composer/internal/api
               desc: services never import each other
             - pkg: github.com/ahmethakanbesel/smart-campaign-composer/internal/sender
               desc: services never import each other
+        # Layers (DECISIONS.md, 42): the domain depends on nothing outward; use cases only on the domain;
+        # storage never on the use cases (the wiring checks it implements their interfaces).
+        domain-layer:
+          files: ["**/internal/domain/**"]
+          deny:
+            - pkg: github.com/ahmethakanbesel/smart-campaign-composer/internal/service
+              desc: the domain doesn't depend on use cases
+            - pkg: github.com/ahmethakanbesel/smart-campaign-composer/internal/repository
+              desc: the domain doesn't depend on storage
+            - pkg: github.com/ahmethakanbesel/smart-campaign-composer/internal/httpapi
+              desc: the domain doesn't depend on HTTP
+            - pkg: github.com/ahmethakanbesel/smart-campaign-composer/internal/app
+              desc: the domain doesn't depend on wiring
+        service-layer:
+          files: ["**/internal/service/**"]
+          deny:
+            - pkg: github.com/ahmethakanbesel/smart-campaign-composer/internal/repository
+              desc: use cases declare the storage they need as interfaces
+            - pkg: github.com/ahmethakanbesel/smart-campaign-composer/internal/httpapi
+              desc: use cases don't depend on HTTP
+            - pkg: github.com/ahmethakanbesel/smart-campaign-composer/internal/app
+              desc: use cases don't depend on wiring
+        repository-layer:
+          files: ["**/internal/repository/**"]
+          deny:
+            - pkg: github.com/ahmethakanbesel/smart-campaign-composer/internal/service
+              desc: storage implements the use cases' interfaces without importing them
+            - pkg: github.com/ahmethakanbesel/smart-campaign-composer/internal/httpapi
+              desc: storage doesn't depend on HTTP
         composer:
           files: ["**/internal/api/composer/**"]
           deny:
@@ -116,7 +165,9 @@ linters:
               desc: platform holds no domain rules
             - pkg: github.com/ahmethakanbesel/smart-campaign-composer/internal/sender
               desc: platform holds no domain rules
-            - pkg: github.com/ahmethakanbesel/smart-campaign-composer/internal/segmentation
+            - pkg: github.com/ahmethakanbesel/smart-campaign-composer/internal/domain/segmentation
+              desc: platform holds no domain rules
+            - pkg: github.com/ahmethakanbesel/smart-campaign-composer/internal/service
               desc: platform holds no domain rules
   exclusions:
     generated: strict

@@ -17,8 +17,7 @@ import (
 	"github.com/ahmethakanbesel/smart-campaign-composer/internal/api/composer"
 	"github.com/ahmethakanbesel/smart-campaign-composer/internal/api/llm/anthropic"
 	"github.com/ahmethakanbesel/smart-campaign-composer/internal/app/mockllm"
-	"github.com/ahmethakanbesel/smart-campaign-composer/internal/segmentation/catalog"
-	"github.com/ahmethakanbesel/smart-campaign-composer/internal/segmentation/rule"
+	"github.com/ahmethakanbesel/smart-campaign-composer/internal/domain/segmentation"
 )
 
 type expect struct {
@@ -53,10 +52,10 @@ type revision struct {
 }
 
 // localRules checks rules in-process with the real catalog, as segmentation would.
-type localRules struct{ cat *catalog.Catalog }
+type localRules struct{ cat *segmentation.Catalog }
 
 func (l localRules) CheckRule(_ context.Context, raw json.RawMessage) (json.RawMessage, []composer.Problem, error) {
-	r, problems := rule.Check(raw, l.cat)
+	r, problems := segmentation.Check(raw, l.cat)
 	if len(problems) > 0 {
 		out := make([]composer.Problem, len(problems))
 		for i, p := range problems {
@@ -68,7 +67,7 @@ func (l localRules) CheckRule(_ context.Context, raw json.RawMessage) (json.RawM
 	return b, nil, err
 }
 
-func catalogFor(cat *catalog.Catalog) composer.Catalog {
+func catalogFor(cat *segmentation.Catalog) composer.Catalog {
 	out := composer.Catalog{RuleSchema: cat.RuleSchema()}
 	for _, f := range cat.Fields() {
 		ops := make([]string, len(f.Operators))
@@ -186,7 +185,7 @@ func TestEvaluationSet(t *testing.T) {
 		defer mock.Close()
 		opts.APIKey, opts.BaseURL = "mock", mock.URL
 	}
-	cat := catalog.New(catalog.Limits{MaxDepth: 3, MaxConditions: 20, MaxInValues: 100, MaxAmount: 365}, []string{"tr", "en"})
+	cat := segmentation.New(segmentation.Limits{MaxDepth: 3, MaxConditions: 20, MaxInValues: 100, MaxAmount: 365}, []string{"tr", "en"})
 	comp, err := composer.New(anthropic.New(opts, time.Now), localRules{cat}, catalogFor(cat), composer.Config{
 		PlanModel: model, PlanEffort: "medium", MaxTokens: 16000, MaxRetries: 2, MaxVariants: 10,
 	})
