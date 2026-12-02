@@ -233,6 +233,10 @@
     "reach": "Reach",
     "matching": "Matching",
     "reach_note": "SMS and email counts include customers with consent and contact details for that channel.",
+    "channels_fallback": "{first}, otherwise {second}",
+    "reach_fallback": "Fallback: {channel}",
+    "reach_unreachable": "No channel",
+    "reach_fallback_note": "Each customer gets one message: {first} when it can reach them, otherwise {second}. Customers neither channel can reach get nothing.",
     "samples": "Sample customers",
     "reach_empty": "No customers match this segment.",
     "content": "Content",
@@ -327,7 +331,8 @@
     "no_consent": "No consent",
     "missing_contact": "No contact for channel",
     "invalid_contact": "Invalid contact",
-    "suppressed": "Unsubscribed"
+    "suppressed": "Unsubscribed",
+    "fallback_not_needed": "Reached on an earlier channel"
   },
   "breaker_mode": {
     "auto": "Automatic",

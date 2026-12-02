@@ -22,7 +22,8 @@
         50
       ],
       "discount": 30,
-      "scheduled": false
+      "scheduled": false,
+      "channel_mode": "all"
     },
     "revisions": [
       {
@@ -124,7 +125,8 @@
       ],
       "variants": 1,
       "coupon": "HAFTA15",
-      "scheduled": false
+      "scheduled": false,
+      "channel_mode": "all"
     }
   },
   {
@@ -520,5 +522,93 @@
       "discount": 20,
       "scheduled": false
     }
+  },
+  {
+    "name": "SMS if there is a phone, otherwise email, otherwise nothing (TR, no Turkish letters)",
+    "brief": "Gold uyelere yeni sezon duyurusu. Telefon numarasi varsa SMS gonder yoksa eposta gonder her ikisi de yoksa hicbir sey yapma.",
+    "mock": true,
+    "expect": {
+      "fields": [
+        "loyalty_tier"
+      ],
+      "values": [
+        "gold"
+      ],
+      "channels": [
+        "sms",
+        "email"
+      ],
+      "channel_mode": "first_available",
+      "variants": 1,
+      "scheduled": false
+    },
+    "revisions": [
+      {
+        "instruction": "Sadece SMS gonder",
+        "expect": {
+          "values": [
+            "gold"
+          ],
+          "channels": [
+            "sms"
+          ],
+          "channel_mode": "all"
+        }
+      }
+    ]
+  },
+  {
+    "name": "email first, SMS for those without an address (EN)",
+    "brief": "Remind customers who added to cart in the last 7 days but didn't buy. Email them, or send an SMS if they have no email address.",
+    "mock": true,
+    "expect": {
+      "fields": [
+        "last_cart_add_at",
+        "cart_open"
+      ],
+      "channels": [
+        "email",
+        "sms"
+      ],
+      "channel_mode": "first_available",
+      "variants": 1,
+      "scheduled": false
+    }
+  },
+  {
+    "name": "both channels named without an order stay independent (TR)",
+    "brief": "İzmir'deki müşterilere hem SMS hem e-posta ile %15 indirim duyurusu gönder.",
+    "mock": true,
+    "expect": {
+      "fields": [
+        "city"
+      ],
+      "values": [
+        "İzmir"
+      ],
+      "channels": [
+        "sms",
+        "email"
+      ],
+      "channel_mode": "all",
+      "discount": 15,
+      "scheduled": false
+    },
+    "revisions": [
+      {
+        "instruction": "E-postası olanlara e-posta gitsin, e-postası olmayanlara SMS",
+        "expect": {
+          "values": [
+            "İzmir"
+          ],
+          "channels": [
+            "email",
+            "sms"
+          ],
+          "channel_mode": "first_available",
+          "discount": 15
+        }
+      }
+    ]
   }
 ]

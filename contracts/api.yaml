@@ -841,11 +841,12 @@ components:
 
     Reach:
       type: object
-      required: [total, sms, email, by_language, samples, as_of]
+      required: [total, sms, email, both, by_language, samples, as_of]
       properties:
         total: { type: integer, format: int64 }
         sms: { type: integer, format: int64 }
         email: { type: integer, format: int64 }
+        both: { type: integer, format: int64, description: Customers reachable on both SMS and email }
         by_language:
           type: object
           additionalProperties: { type: integer, format: int64 }
@@ -879,6 +880,13 @@ components:
         channels:
           type: array
           items: { $ref: "#/components/schemas/Channel" }
+        channel_mode:
+          type: string
+          enum: [all, first_available]
+          description: >-
+            all sends on every channel; first_available reads channels as an order of preference and sends
+            each customer one message on the first channel that can reach them (DECISIONS.md, 41). A plan
+            without it means all.
         schedule:
           type: object
           nullable: true

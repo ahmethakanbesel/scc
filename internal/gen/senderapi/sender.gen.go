@@ -111,6 +111,24 @@ func (e Channel) Valid() bool {
 	}
 }
 
+// Defines values for DispatchRequestChannelMode.
+const (
+	All            DispatchRequestChannelMode = "all"
+	FirstAvailable DispatchRequestChannelMode = "first_available"
+)
+
+// Valid indicates whether the value is a known member of the DispatchRequestChannelMode enum.
+func (e DispatchRequestChannelMode) Valid() bool {
+	switch e {
+	case All:
+		return true
+	case FirstAvailable:
+		return true
+	default:
+		return false
+	}
+}
+
 // Defines values for DispatchStatus.
 const (
 	DispatchStatusCancelled DispatchStatus = "cancelled"
@@ -302,19 +320,25 @@ type DispatchRequest struct {
 	CampaignId openapi_types.UUID `json:"campaign_id"`
 
 	// CampaignVars Campaign values already formatted per language under "<name>.<language>"
-	CampaignVars     map[string]string `json:"campaign_vars"`
-	Channels         []Channel         `json:"channels"`
-	FallbackLanguage string            `json:"fallback_language"`
-	Languages        []string          `json:"languages"`
-	Name             string            `json:"name"`
-	Pieces           []Piece           `json:"pieces"`
-	QuietHoursEnd    *string           `json:"quiet_hours_end,omitempty"`
-	QuietHoursStart  *string           `json:"quiet_hours_start,omitempty"`
-	Segment          map[string]any    `json:"segment"`
-	SendAt           time.Time         `json:"send_at"`
-	Timezone         string            `json:"timezone"`
-	Variants         []Variant         `json:"variants"`
+	CampaignVars map[string]string `json:"campaign_vars"`
+
+	// ChannelMode first_available sends each customer one message on the first channel that can reach them, in the order of channels (DECISIONS.md, 41). Defaults to all.
+	ChannelMode      *DispatchRequestChannelMode `json:"channel_mode,omitempty"`
+	Channels         []Channel                   `json:"channels"`
+	FallbackLanguage string                      `json:"fallback_language"`
+	Languages        []string                    `json:"languages"`
+	Name             string                      `json:"name"`
+	Pieces           []Piece                     `json:"pieces"`
+	QuietHoursEnd    *string                     `json:"quiet_hours_end,omitempty"`
+	QuietHoursStart  *string                     `json:"quiet_hours_start,omitempty"`
+	Segment          map[string]any              `json:"segment"`
+	SendAt           time.Time                   `json:"send_at"`
+	Timezone         string                      `json:"timezone"`
+	Variants         []Variant                   `json:"variants"`
 }
+
+// DispatchRequestChannelMode first_available sends each customer one message on the first channel that can reach them, in the order of channels (DECISIONS.md, 41). Defaults to all.
+type DispatchRequestChannelMode string
 
 // DispatchStatus defines model for DispatchStatus.
 type DispatchStatus string
@@ -3554,44 +3578,46 @@ func (sh *strictHandler) Suppress(w http.ResponseWriter, r *http.Request) {
 // const string: with thousands of chunks the chained `+` fold is several
 // times slower for the Go compiler than parsing a slice literal.
 var swaggerSpec = []string{
-	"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",
+	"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",
+	"Gd3d7P4/AA==",
 }
 
 // decodeSpec returns the embedded OpenAPI spec as raw JSON bytes,

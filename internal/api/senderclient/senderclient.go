@@ -89,6 +89,11 @@ func (c *Client) Dispatch(ctx context.Context, t tenant.ID, cp *campaign.Campaig
 	for _, ch := range plan.Channels {
 		body.Channels = append(body.Channels, snd.Channel(ch))
 	}
+	mode := snd.All
+	if plan.FirstAvailable() {
+		mode = snd.FirstAvailable
+	}
+	body.ChannelMode = &mode
 	for _, v := range plan.Variants {
 		body.Variants = append(body.Variants, snd.Variant{Key: v.Key, Weight: v.Weight})
 	}

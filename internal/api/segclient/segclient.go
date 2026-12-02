@@ -113,6 +113,7 @@ func result(r seg.ValidationResult) (json.RawMessage, []composer.Problem, error)
 // Reach is a preview result.
 type Reach struct {
 	Total, SMS, Email int64
+	Both              int64 // reachable on both channels
 	ByLanguage        map[string]int64
 	Samples           []seg.Sample
 	AsOf              time.Time
@@ -131,7 +132,7 @@ func (c *Client) Preview(ctx context.Context, rule json.RawMessage) (Reach, []co
 	switch {
 	case resp.JSON200 != nil:
 		p := resp.JSON200
-		return Reach{Total: p.Total, SMS: p.SmsReach, Email: p.EmailReach, ByLanguage: p.ByLanguage, Samples: p.Samples, AsOf: p.AsOf}, nil, nil
+		return Reach{Total: p.Total, SMS: p.SmsReach, Email: p.EmailReach, Both: p.BothReach, ByLanguage: p.ByLanguage, Samples: p.Samples, AsOf: p.AsOf}, nil, nil
 	case resp.JSON422 != nil:
 		_, problems, err := result(*resp.JSON422)
 		return Reach{}, problems, err

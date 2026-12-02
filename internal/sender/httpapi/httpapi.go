@@ -120,6 +120,10 @@ func (s *Server) CreateDispatch(ctx context.Context, req api.CreateDispatchReque
 	for _, ch := range b.Channels {
 		st.Channels = append(st.Channels, string(ch))
 	}
+	st.ChannelMode = dispatch.ModeAll
+	if b.ChannelMode != nil && *b.ChannelMode == api.FirstAvailable {
+		st.ChannelMode = dispatch.ModeFirstAvailable
+	}
 	for _, v := range b.Variants {
 		st.Variants = append(st.Variants, dispatch.Variant{Key: v.Key, Weight: v.Weight})
 	}

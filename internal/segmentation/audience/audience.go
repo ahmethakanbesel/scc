@@ -15,6 +15,7 @@ type Reach struct {
 	Total      int64
 	SMS        int64 // with SMS consent and a phone number
 	Email      int64 // with email consent and an address
+	Both       int64 // reachable on both channels (DECISIONS.md, 41)
 	ByLanguage map[string]int64
 	Samples    []Sample
 	AsOf       time.Time

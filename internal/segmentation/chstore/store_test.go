@@ -17,6 +17,7 @@ import (
 	"github.com/ahmethakanbesel/smart-campaign-composer/internal/segmentation/chstore"
 	"github.com/ahmethakanbesel/smart-campaign-composer/internal/segmentation/ingest"
 	"github.com/ahmethakanbesel/smart-campaign-composer/internal/segmentation/rule"
+	"github.com/ahmethakanbesel/smart-campaign-composer/internal/segmentation/snapshot"
 )
 
 var (
@@ -102,9 +103,10 @@ func TestStore(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		got := []int64{reach.Total, reach.SMS, reach.Email, reach.ByLanguage["tr"], int64(len(reach.Samples))}
-		if diff := cmp.Diff([]int64{2, 1, 1, 2, 2}, got); diff != "" {
-			t.Errorf("total, sms, email, tr, samples (-want +got):\n%s", diff)
+		// Ayşe is reachable on both channels; Mehmet withdrew SMS consent and has no email.
+		got := []int64{reach.Total, reach.SMS, reach.Email, reach.Both, reach.ByLanguage["tr"], int64(len(reach.Samples))}
+		if diff := cmp.Diff([]int64{2, 1, 1, 1, 2, 2}, got); diff != "" {
+			t.Errorf("total, sms, email, both, tr, samples (-want +got):\n%s", diff)
 		}
 	})
 
@@ -217,6 +219,22 @@ func TestStore(t *testing.T) {
 		}
 	})
 
+	t.Run("snapshot status keeps the members reachable on both channels", func(t *testing.T) {
+		id := uuid.New()
+		members := map[string]int64{"sms": 125, "email": 420, "both": 120}
+		if err := s.Save(ctx, tenantA, snapshot.FromState(snapshot.State{ID: id, Rule: "{}", AsOf: asOf, Status: snapshot.Ready,
+			Members: members, UpdatedAt: asOf})); err != nil {
+			t.Fatal(err)
+		}
+		got, err := s.Get(ctx, tenantA, id)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if diff := cmp.Diff(members, got.State().Members); diff != "" {
+			t.Errorf("members (-want +got):\n%s", diff)
+		}
+	})
+
 	t.Run("snapshot pages in customer order and can be rebuilt", func(t *testing.T) {
 		id := uuid.New()
 		r := mustRule(t, `{"op":"and","conditions":[{"field":"total_orders","operator":"gte","value":0}]}`)
@@ -225,7 +243,7 @@ func TestStore(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			if diff := cmp.Diff(map[string]int64{"sms": 1, "email": 1}, counts); diff != "" {
+			if diff := cmp.Diff(map[string]int64{"sms": 1, "email": 1, "both": 1}, counts); diff != "" {
 				t.Errorf("counts (-want +got):\n%s", diff)
 			}
 		}

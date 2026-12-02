@@ -9,6 +9,7 @@ import (
 	"errors"
 	"net/mail"
 	"regexp"
+	"slices"
 	"strconv"
 	"time"
 
@@ -29,7 +30,8 @@ type FreezeJob struct {
 // Kind names the job.
 func (FreezeJob) Kind() string { return "freeze" }
 
-// PageJob reads the next page of one channel's members.
+// PageJob reads the next page of one channel's members, or with a channel fallback of every channel's
+// (Channel is then the first channel).
 type PageJob struct {
 	Tenant   uuid.UUID `json:"tenant"`
 	Dispatch uuid.UUID `json:"dispatch"`
@@ -159,9 +161,9 @@ func (s *Service) Freeze(ctx context.Context, t tenant.ID, id uuid.UUID, attempt
 		if err := d.Frozen(members, now); err != nil {
 			return 0, err
 		}
-		pages := make([]PageJob, len(d.Channels))
-		for i, ch := range d.Channels {
-			pages[i] = PageJob{Tenant: t.UUID(), Dispatch: d.ID, Channel: ch}
+		var pages []PageJob
+		for _, ch := range d.PendingPages() {
+			pages = append(pages, PageJob{Tenant: t.UUID(), Dispatch: d.ID, Channel: ch})
 		}
 		return 0, s.store.SaveFrozen(ctx, t, d, pages)
 	case SnapshotFailed:
@@ -171,7 +173,13 @@ func (s *Service) Freeze(ctx context.Context, t tenant.ID, id uuid.UUID, attempt
 	return min(wait, s.opts.PollMax), nil
 }
 
-// Page reads one page of a channel's members and writes their messages.
+// ErrPagesDiffer is returned when the channels of one fallback page don't cover the same customers;
+// the job retries.
+var ErrPagesDiffer = errors.New("channel pages differ")
+
+// Page reads one page of members and writes their messages. Without a channel fallback a job reads one
+// channel; with one it reads the same page of every channel, so each customer's channel is chosen with
+// all their contacts in view (DECISIONS.md, 41).
 func (s *Service) Page(ctx context.Context, t tenant.ID, id uuid.UUID, channel string) error {
 	d, err := s.store.Get(ctx, t, id)
 	if err != nil {
@@ -180,27 +188,62 @@ func (s *Service) Page(ctx context.Context, t tenant.ID, id uuid.UUID, channel s
 	if !d.Accepting() {
 		return nil // paused: resume enqueues the page again; cancelled: nothing to do
 	}
-	for _, done := range d.FanoutDone {
-		if done == channel {
-			return nil
-		}
+	if slices.Contains(d.FanoutDone, channel) {
+		return nil
 	}
-	page, err := s.members.Page(ctx, t, d.ID, channel, d.Cursors[channel], s.opts.PageSize)
-	if err != nil {
-		return err
-	}
-	msgs := make([]NewMessage, 0, len(page.Members))
-	for _, m := range page.Members {
-		nm, err := s.message(t.UUID(), d, channel, m)
+	channels := d.PageChannels(channel)
+	byChannel := make([]map[uint64]Member, len(channels))
+	seen := map[uint64]bool{}
+	var ids []uint64
+	var first Page
+	for i, ch := range channels {
+		// The page's customers come from the snapshot, so every channel's page covers the same ids.
+		page, err := s.members.Page(ctx, t, d.ID, ch, d.Cursors[channel], s.opts.PageSize)
 		if err != nil {
 			return err
 		}
-		msgs = append(msgs, nm)
+		if i == 0 {
+			first = page
+		} else if page.Next != first.Next || page.Done != first.Done {
+			return ErrPagesDiffer
+		}
+		byChannel[i] = make(map[uint64]Member, len(page.Members))
+		for _, m := range page.Members {
+			if !seen[m.CustomerID] {
+				seen[m.CustomerID] = true
+				ids = append(ids, m.CustomerID)
+			}
+			byChannel[i][m.CustomerID] = m
+		}
+	}
+	slices.Sort(ids)
+	msgs := make([]NewMessage, 0, len(ids)*len(channels))
+	members := make([]Member, len(channels))
+	reasons := make([]string, len(channels))
+	for _, cid := range ids {
+		for i, ch := range channels {
+			m, ok := byChannel[i][cid]
+			reasons[i] = skipReason(ch, m)
+			if !ok {
+				// Removed between the reads of this page: no contact on this channel.
+				m, reasons[i] = profile(byChannel, cid), "missing_contact"
+			}
+			members[i] = m
+		}
+		for i, reason := range d.Choose(reasons) {
+			nm, err := s.message(t.UUID(), d, channels[i], members[i], reason)
+			if err != nil {
+				return err
+			}
+			msgs = append(msgs, nm)
+		}
 	}
 	now := s.now()
-	d.PageRead(channel, page.Next, page.Done, now)
+	for _, ch := range channels {
+		d.PageRead(ch, first.Next, first.Done, now)
+	}
 	var next *PageJob
-	if !page.Done {
+	if !first.Done {
 		next = &PageJob{Tenant: t.UUID(), Dispatch: d.ID, Channel: channel}
 	}
 	if err := s.store.WritePage(ctx, t, d, msgs, next); err != nil {
@@ -216,7 +259,32 @@ func (s *Service) Page(ctx context.Context, t tenant.ID, id uuid.UUID, channel s
 
 var phoneRe = regexp.MustCompile(`^\+[1-9][0-9]{7,14}$`)
 
-func (s *Service) message(tenantID uuid.UUID, d *dispatch.Dispatch, channel string, m Member) (NewMessage, error) {
+// skipReason says why a channel can't reach a member, or "" when it can.
+func skipReason(channel string, m Member) string {
+	switch {
+	case !m.Consent:
+		return "no_consent"
+	case m.Contact == "":
+		return "missing_contact"
+	case channel == "sms" && !phoneRe.MatchString(m.Contact), channel == "email" && !validEmail(m.Contact):
+		return "invalid_contact"
+	}
+	return ""
+}
+
+// profile returns a customer's language, time zone and variables from any channel's page, without a
+// contact or consent.
+func profile(byChannel []map[uint64]Member, customerID uint64) Member {
+	for _, c := range byChannel {
+		if m, ok := c[customerID]; ok {
+			return Member{CustomerID: m.CustomerID, Language: m.Language, Timezone: m.Timezone, Variables: m.Variables}
+		}
+	}
+	return Member{CustomerID: customerID}
+}
+
+// message builds a member's message on a channel: skipped with reason, or rendered when reason is "".
+func (s *Service) message(tenantID uuid.UUID, d *dispatch.Dispatch, channel string, m Member, reason string) (NewMessage, error) {
 	// The id is derived from the dispatch, customer and channel, so a repeated page writes the same row.
 	id := derivedID(d.ID, m.CustomerID, channel)
 	lang := d.LanguageFor(m.Language)
@@ -227,15 +295,8 @@ func (s *Service) message(tenantID uuid.UUID, d *dispatch.Dispatch, channel stri
 	if nm.Timezone == "" {
 		nm.Timezone = d.Timezone
 	}
-	switch {
-	case !m.Consent:
-		nm.Status, nm.SkipReason = delivery.Skipped, "no_consent"
-	case m.Contact == "":
-		nm.Status, nm.SkipReason = delivery.Skipped, "missing_contact"
-	case channel == "sms" && !phoneRe.MatchString(m.Contact), channel == "email" && !validEmail(m.Contact):
-		nm.Status, nm.SkipReason = delivery.Skipped, "invalid_contact"
-	}
-	if nm.Status == delivery.Skipped {
+	if reason != "" {
+		nm.Status, nm.SkipReason = delivery.Skipped, reason
 		return nm, nil
 	}
 	unsub := ""

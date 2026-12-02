@@ -54,6 +54,17 @@ type Variant struct {
 	Weight int    `json:"weight"`
 }
 
+// Channel modes (DECISIONS.md, 41).
+const (
+	// ModeAll sends on every channel, each on its own.
+	ModeAll = "all"
+	// ModeFirstAvailable sends each customer one message, on the first channel that can reach them.
+	ModeFirstAvailable = "first_available"
+)
+
+// SkipFallbackNotNeeded is the skip reason of a channel after the one a customer was reached on.
+const SkipFallbackNotNeeded = "fallback_not_needed"
+
 // PieceKey identifies a piece of content.
 func PieceKey(channel, language, variant string) string {
 	return channel + "|" + language + "|" + variant
@@ -73,7 +84,8 @@ type State struct {
 	Status           Status
 	PauseReason      string
 	Segment          []byte
-	Channels         []string
+	Channels         []string // in order of preference when ChannelMode is first_available
+	ChannelMode      string   // ModeAll or ModeFirstAvailable; empty means ModeAll
 	Variants         []Variant
 	CampaignVars     map[string]string            // "<name>.<language>" → formatted value
 	Pieces           map[string]map[string]string // PieceKey → fields
@@ -104,13 +116,74 @@ func (d *Dispatch) Start(now time.Time) error {
 	return nil
 }
 
-// Frozen records the snapshot's member counts and starts sending.
+// Frozen records the snapshot's member counts and starts sending. members has the count reachable on
+// each channel and "both" for those reachable on SMS and email; the dispatch keeps how many each
+// channel is expected to reach, which with a fallback leaves out those an earlier channel reaches.
 func (d *Dispatch) Frozen(members map[string]int64, now time.Time) error {
 	if d.Status != Freezing {
 		return &StatusError{Action: "send", Status: d.Status}
 	}
-	d.Members, d.Status, d.UpdatedAt = members, Sending, now
+	d.Members = map[string]int64{}
+	for i, ch := range d.Channels {
+		d.Members[ch] = members[ch]
+		if i > 0 && d.FirstAvailable() {
+			// Two channels exist, so "both" is exactly the overlap with the earlier one.
+			d.Members[ch] = max(members[ch]-members["both"], 0)
+		}
+	}
+	d.Status, d.UpdatedAt = Sending, now
 	return nil
+}
+
+// FirstAvailable reports whether each customer gets at most one message, on the first channel in
+// Channels that can reach them. With one channel it is the same as sending on all.
+func (d *Dispatch) FirstAvailable() bool {
+	return d.ChannelMode == ModeFirstAvailable && len(d.Channels) > 1
+}
+
+// PendingPages returns the page jobs fan-out still has to run, named by channel: one per unfinished
+// channel, or with a fallback a single job named after the first channel that reads every channel.
+func (d *Dispatch) PendingPages() []string {
+	jobs := d.Channels
+	if d.FirstAvailable() {
+		jobs = d.Channels[:1]
+	}
+	var out []string
+	for _, ch := range jobs {
+		if !slices.Contains(d.FanoutDone, ch) {
+			out = append(out, ch)
+		}
+	}
+	return out
+}
+
+// PageChannels returns the channels a page job reads, in order.
+func (d *Dispatch) PageChannels(job string) []string {
+	if d.FirstAvailable() {
+		return d.Channels
+	}
+	return []string{job}
+}
+
+// Choose decides one customer's messages. reasons has, for each of PageChannels in order, why the
+// channel can't reach the customer ("" when it can). The result has the skip reason to record per
+// channel, "" for the channel to send on. Without a fallback every reachable channel sends; with one,
+// only the first reachable channel sends and the channels after it are skipped as not needed.
+func (d *Dispatch) Choose(reasons []string) []string {
+	out := slices.Clone(reasons)
+	if !d.FirstAvailable() {
+		return out
+	}
+	reached := false
+	for i, r := range out {
+		switch {
+		case reached:
+			out[i] = SkipFallbackNotNeeded
+		case r == "":
+			reached = true
+		}
+	}
+	return out
 }
 
 // Fail marks a dispatch that couldn't be frozen.

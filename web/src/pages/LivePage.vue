@@ -46,7 +46,8 @@ function stats(ch: string) {
     queued: sum(ch, (c) => c.status === 'queued' || c.status === 'sending'),
     retrying: sum(ch, (c) => c.status === 'retrying'),
     failed: sum(ch, (c) => c.status === 'failed' || c.status === 'dead' || c.status === 'undelivered'),
-    skipped: sum(ch, (c) => c.status === 'skipped'),
+    // Reached on an earlier channel of a fallback (DECISIONS.md, 41): not a missed customer.
+    skipped: sum(ch, (c) => c.status === 'skipped' && c.skip_reason !== 'fallback_not_needed'),
   }
 }
 const skipReasons = computed(() => {

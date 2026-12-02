@@ -284,6 +284,10 @@ components:
           type: array
           minItems: 1
           items: { $ref: "#/components/schemas/Channel" }
+        channel_mode:
+          type: string
+          enum: [all, first_available]
+          description: first_available sends each customer one message on the first channel that can reach them, in the order of channels (DECISIONS.md, 41). Defaults to all.
         variants:
           type: array
           minItems: 1

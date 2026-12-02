@@ -167,7 +167,7 @@ func (s *Server) PreviewRule(ctx context.Context, req api.PreviewRuleRequestObje
 		return nil, err
 	}
 	out := api.PreviewRule200JSONResponse{
-		Total: reach.Total, SmsReach: reach.SMS, EmailReach: reach.Email, ByLanguage: reach.ByLanguage,
+		Total: reach.Total, SmsReach: reach.SMS, EmailReach: reach.Email, BothReach: reach.Both, ByLanguage: reach.ByLanguage,
 		AsOf: reach.AsOf, Cached: reach.Cached, Samples: make([]api.Sample, 0, len(reach.Samples)),
 	}
 	for _, smp := range reach.Samples {

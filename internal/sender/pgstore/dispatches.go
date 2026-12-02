@@ -38,7 +38,7 @@ func New(db *pg.DB, jobs Enqueuer) *Store { return &Store{db: db, jobs: jobs} }
 // ControlQueue runs launch, freeze and fan-out jobs.
 const ControlQueue = "control"
 
-const dispatchCols = `id, campaign_id, name, status, pause_reason, segment, channels, variants, campaign_vars, pieces, languages,
+const dispatchCols = `id, campaign_id, name, status, pause_reason, segment, channels, channel_mode, variants, campaign_vars, pieces, languages,
 	fallback_language, timezone, quiet_hours_start, quiet_hours_end, send_at, members, cursors, fanout_done, created_at, updated_at,
 	completed_at, version`
 
@@ -46,7 +46,7 @@ func scanDispatch(row pgx.Row) (*dispatch.Dispatch, error) {
 	var s dispatch.State
 	var status string
 	var variants, vars, pieces, members, cursors []byte
-	err := row.Scan(&s.ID, &s.CampaignID, &s.Name, &status, &s.PauseReason, &s.Segment, &s.Channels, &variants, &vars, &pieces,
+	err := row.Scan(&s.ID, &s.CampaignID, &s.Name, &status, &s.PauseReason, &s.Segment, &s.Channels, &s.ChannelMode, &variants, &vars, &pieces,
 		&s.Languages, &s.FallbackLanguage, &s.Timezone, &s.QuietStart, &s.QuietEnd, &s.SendAt, &members, &cursors, &s.FanoutDone,
 		&s.CreatedAt, &s.UpdatedAt, &s.CompletedAt, &s.Version)
 	if errors.Is(err, pgx.ErrNoRows) {
@@ -92,10 +92,14 @@ func (s *Store) Create(ctx context.Context, t tenant.ID, d *dispatch.Dispatch) (
 	pieces, _ := json.Marshal(st.Pieces)
 	var out *dispatch.Dispatch
 	err := s.db.InTenant(ctx, t, func(tx pg.Tx) error {
-		tag, err := tx.Exec(ctx, `INSERT INTO dispatches (id, campaign_id, name, status, segment, channels, variants, campaign_vars, pieces,
-			languages, fallback_language, timezone, quiet_hours_start, quiet_hours_end, send_at)
-			VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15) ON CONFLICT (tenant_id, campaign_id) DO NOTHING`,
-			st.ID, st.CampaignID, st.Name, st.Status, st.Segment, st.Channels, variants, vars, pieces, st.Languages, st.FallbackLanguage,
+		mode := st.ChannelMode
+		if mode == "" {
+			mode = dispatch.ModeAll
+		}
+		tag, err := tx.Exec(ctx, `INSERT INTO dispatches (id, campaign_id, name, status, segment, channels, channel_mode, variants, campaign_vars,
+			pieces, languages, fallback_language, timezone, quiet_hours_start, quiet_hours_end, send_at)
+			VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16) ON CONFLICT (tenant_id, campaign_id) DO NOTHING`,
+			st.ID, st.CampaignID, st.Name, st.Status, st.Segment, st.Channels, mode, variants, vars, pieces, st.Languages, st.FallbackLanguage,
 			st.Timezone, st.QuietStart, st.QuietEnd, st.SendAt)
 		if err != nil {
 			return err
@@ -224,14 +228,10 @@ func (s *Store) Control(ctx context.Context, t tenant.ID, id uuid.UUID, apply fu
 					ON CONFLICT (channel, tenant_id) DO UPDATE SET marked_at = now()`, ch, t.UUID()); err != nil {
 					return err
 				}
-				done := false
-				for _, c := range d.FanoutDone {
-					done = done || c == ch
-				}
-				if !done {
-					if err := s.jobs.InsertTx(ctx, tx, fanout.PageJob{Tenant: t.UUID(), Dispatch: id, Channel: ch}, jobs.Opts{Queue: ControlQueue, MaxAttempts: 25}); err != nil {
-						return err
-					}
+			}
+			for _, ch := range d.PendingPages() {
+				if err := s.jobs.InsertTx(ctx, tx, fanout.PageJob{Tenant: t.UUID(), Dispatch: id, Channel: ch}, jobs.Opts{Queue: ControlQueue, MaxAttempts: 25}); err != nil {
+					return err
 				}
 			}
 		}

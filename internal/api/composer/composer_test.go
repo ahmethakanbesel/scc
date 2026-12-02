@@ -81,7 +81,7 @@ func newComposer(t *testing.T, llm composer.LLM) *composer.Composer {
 
 var now = time.Date(2026, 11, 30, 14, 0, 0, 0, time.FixedZone("TRT", 3*3600))
 
-const validPlan = `{"name":"Sepet","segment":{"op":"and","conditions":[{"field":"cart_open","operator":"eq","value":true}]},"channels":["sms","email"],"schedule":null,"variants":[{"key":"A","angle":"urgency","weight":50},{"key":"B","angle":"friendly","weight":50}],"tone":"samimi","campaign_vars":{"discount":30},"assumptions":[],"unsupported":[]}`
+const validPlan = `{"name":"Sepet","segment":{"op":"and","conditions":[{"field":"cart_open","operator":"eq","value":true}]},"channels":["sms","email"],"channel_mode":"all","schedule":null,"variants":[{"key":"A","angle":"urgency","weight":50},{"key":"B","angle":"friendly","weight":50}],"tone":"samimi","campaign_vars":{"discount":30},"assumptions":[],"unsupported":[]}`
 
 func planInput() composer.PlanInput {
 	return composer.PlanInput{Brief: "brief", Now: now, Timezone: "Europe/Istanbul", AllowedChannels: []string{"sms", "email"}, EnabledLanguages: []string{"tr", "en"}}
@@ -100,6 +100,7 @@ func TestExtractPlan(t *testing.T) {
 		{name: "schema error then valid", replies: []string{strings.Replace(validPlan, `"channels":["sms","email"]`, `"channels":["push"]`, 1), validPlan}, wantAttempts: 2, wantRetryHas: "/channels/0"},
 		{name: "weights then valid", replies: []string{strings.Replace(validPlan, `"weight":50},{`, `"weight":60},{`, 1), validPlan}, wantAttempts: 2, wantRetryHas: "add up to 110"},
 		{name: "rule problem gets the segment path", replies: []string{strings.Replace(validPlan, `"field":"cart_open","operator":"eq","value":true`, `"field":"city","operator":"eq","value":"nope"`, 1), validPlan}, wantAttempts: 2, wantRetryHas: "/segment/conditions/0/field"},
+		{name: "missing channel mode then valid", replies: []string{strings.Replace(validPlan, `"channel_mode":"all",`, ``, 1), validPlan}, wantAttempts: 2, wantRetryHas: "channel_mode"},
 		{name: "schedule in the past then valid", replies: []string{strings.Replace(validPlan, `"schedule":null`, `"schedule":{"send_at":"2026-11-01T10:00:00+03:00"}`, 1), validPlan}, wantAttempts: 2, wantRetryHas: "/schedule/send_at"},
 	}
 	for _, tt := range tests {
@@ -143,6 +144,46 @@ func TestExtractPlanFailures(t *testing.T) {
 				t.Errorf("error = %v, want %v", err, tt.want)
 			}
 		})
+	}
+}
+
+func TestChannelMode(t *testing.T) {
+	tests := []struct {
+		name     string
+		channels string
+		mode     string
+		want     string
+	}{
+		{name: "fallback over two channels", channels: `["sms","email"]`, mode: "first_available", want: composer.ModeFirstAvailable},
+		{name: "fallback keeps the order", channels: `["email","sms"]`, mode: "first_available", want: composer.ModeFirstAvailable},
+		{name: "fallback with one channel is all", channels: `["email"]`, mode: "first_available", want: composer.ModeAll},
+		{name: "all", channels: `["sms","email"]`, mode: "all", want: composer.ModeAll},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			plan := strings.Replace(validPlan, `"channels":["sms","email"],"channel_mode":"all"`, `"channels":`+tt.channels+`,"channel_mode":"`+tt.mode+`"`, 1)
+			res, err := newComposer(t, &scriptedLLM{replies: []composer.Response{reply(plan)}}).ExtractPlan(context.Background(), planInput())
+			if err != nil {
+				t.Fatalf("ExtractPlan() error = %v, problems %v", err, res.Problems)
+			}
+			if res.Plan.ChannelMode != tt.want || res.Plan.FirstAvailable() != (tt.want == composer.ModeFirstAvailable) {
+				t.Errorf("mode = %q (first available %v), want %q", res.Plan.ChannelMode, res.Plan.FirstAvailable(), tt.want)
+			}
+			if got, _ := json.Marshal(res.Plan.Channels); string(got) != tt.channels {
+				t.Errorf("channels = %s, want %s", got, tt.channels)
+			}
+		})
+	}
+}
+
+func TestCheckPlanWithoutChannelMode(t *testing.T) {
+	var p composer.Plan
+	if err := json.Unmarshal([]byte(strings.Replace(validPlan, `"channel_mode":"all",`, ``, 1)), &p); err != nil {
+		t.Fatal(err)
+	}
+	got, problems, err := newComposer(t, &scriptedLLM{}).CheckPlan(context.Background(), p, []string{"sms", "email"}, now)
+	if err != nil || len(problems) > 0 || got.ChannelMode != composer.ModeAll {
+		t.Errorf("CheckPlan() = mode %q, problems %v, error %v; a plan saved before channel_mode existed means all", got.ChannelMode, problems, err)
 	}
 }
 

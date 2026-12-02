@@ -98,14 +98,20 @@ func planReply(msg, scenario string, retry bool) string {
 	}
 
 	channels := []string{}
+	mode := "all"
 	wantSMS, wantEmail := contains(b, "sms"), contains(b, "e-posta", "eposta", "email", "e-mail", "mail")
-	for _, ch := range allowed {
-		if (ch == "sms" && (wantSMS || !wantEmail)) || (ch == "email" && (wantEmail || !wantSMS)) {
-			channels = append(channels, ch)
+	if order := fallbackOrder(b); order != nil {
+		channels, mode = allowedFallback(order, allowed)
+		assumptions = append(assumptions, fallbackAssumption(tr, channels))
+	} else {
+		for _, ch := range allowed {
+			if (ch == "sms" && (wantSMS || !wantEmail)) || (ch == "email" && (wantEmail || !wantSMS)) {
+				channels = append(channels, ch)
+			}
 		}
-	}
-	if !wantSMS && !wantEmail {
-		assumptions = append(assumptions, pick(tr, "Kanal belirtilmediği için izin verilen tüm kanallar seçildi", "No channel was named, so every allowed channel was chosen"))
+		if !wantSMS && !wantEmail {
+			assumptions = append(assumptions, pick(tr, "Kanal belirtilmediği için izin verilen tüm kanallar seçildi", "No channel was named, so every allowed channel was chosen"))
+		}
 	}
 
 	variants := []map[string]any{{"key": "A", "angle": pick(tr, "kampanya hatırlatması", "campaign reminder"), "weight": 100}}
@@ -156,6 +162,7 @@ func planReply(msg, scenario string, retry bool) string {
 		"name":          name(brief),
 		"segment":       map[string]any{"op": "and", "conditions": conds},
 		"channels":      channels,
+		"channel_mode":  mode,
 		"schedule":      schedule,
 		"variants":      variants,
 		"tone":          tone,
@@ -203,4 +210,53 @@ func name(brief string) string {
 		n = "Campaign"
 	}
 	return n
+}
+
+// fallbackOrder returns the channels in order of preference when the folded text describes a fallback
+// ("telefon varsa sms gonder yoksa eposta", "email them, or sms if there's no email"), or nil.
+func fallbackOrder(b string) []string {
+	if !contains(b, "yoksa", "olmayan", "otherwise", "if there's no", "if there is no", "if they have no", "if they don't have") {
+		return nil
+	}
+	sms := strings.Index(b, "sms")
+	email := -1
+	for _, w := range []string{"e-posta", "eposta", "e-mail", "email"} {
+		if i := strings.Index(b, w); i >= 0 && (email < 0 || i < email) {
+			email = i
+		}
+	}
+	switch {
+	case sms < 0 || email < 0:
+		return nil
+	case sms < email:
+		return []string{"sms", "email"}
+	}
+	return []string{"email", "sms"}
+}
+
+// allowedFallback keeps the allowed channels of a fallback order; a fallback needs two of them.
+func allowedFallback(order, allowed []string) ([]string, string) {
+	var out []string
+	for _, ch := range order {
+		for _, a := range allowed {
+			if a == ch {
+				out = append(out, ch)
+			}
+		}
+	}
+	if len(out) < 2 {
+		return out, "all"
+	}
+	return out, "first_available"
+}
+
+func fallbackAssumption(tr bool, channels []string) string {
+	names := map[string][2]string{"sms": {"SMS", "SMS"}, "email": {"e-posta", "email"}}
+	if len(channels) < 2 {
+		return pick(tr, "Yedek kanala izin olmadığı için yalnızca "+names[channels[0]][0]+" kullanıldı",
+			"The fallback channel isn't allowed, so only "+names[channels[0]][1]+" is used")
+	}
+	a, b := names[channels[0]], names[channels[1]]
+	return pick(tr, a[0]+" ile ulaşılabilene "+a[0]+", ulaşılamayana "+b[0]+" gider; ikisiyle de ulaşılamayana bir şey gönderilmez",
+		"Customers "+a[1]+" can reach get "+a[1]+", the rest get "+b[1]+"; those neither reaches get nothing")
 }

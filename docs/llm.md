@@ -8,9 +8,9 @@ decides.
 
 | Call | Prompt | Input | Output | Streaming |
 |---|---|---|---|---|
-| Plan extraction | `prompts/plan_extraction/v2` | Brief, current time and time zone, allowed channels, enabled languages | Campaign plan JSON | No |
+| Plan extraction | `prompts/plan_extraction/v3` | Brief, current time and time zone, allowed channels, enabled languages | Campaign plan JSON | No |
 | Content generation | `prompts/content_generation/v1` | Plan (tone, variables, angle), language, channels, allowed placeholders, limits | Content JSON for one language × variant | Yes |
-| Plan revision | `prompts/plan_revision/v2` | Current plan JSON, the marketer's instruction, time, allowed channels, enabled languages | `{plan, changes}` | No |
+| Plan revision | `prompts/plan_revision/v3` | Current plan JSON, the marketer's instruction, time, allowed channels, enabled languages | `{plan, changes}` | No |
 | Content revision | `prompts/content_revision/v1` | The content-generation input plus the current content and the instruction | Content JSON for one language × variant | Yes |
 
 Revisions only propose: nothing is saved until the marketer accepts (DECISIONS.md, 38). A revised plan
@@ -42,13 +42,13 @@ evaluation set's valid-output rate and plan match don't drop.
 ```
 prompts/
 ├── prompts.go                       # package prompts: embeds every version, Load(id, version)
-├── plan_extraction/v1/, v2/         # v2: city is free text (DECISIONS.md, 40)
+├── plan_extraction/v1/, v2/, v3/    # v2: city is free text (DECISIONS.md, 40); v3: channel_mode (41)
 │   ├── system.md                    # rules; {{catalog}} and {{schema}} slots
 │   └── examples/*.json              # worked examples, one with an unsupported request
 ├── content_generation/v1/
 │   ├── system.md
 │   └── schema.json
-├── plan_revision/v1/, v2/system.md  # current plan + instruction → {plan, changes}
+├── plan_revision/v1/, v2/, v3/      # current plan + instruction → {plan, changes}; v3: channel_mode
 └── content_revision/v1/system.md    # current content + instruction → content
 ```
 
@@ -71,6 +71,7 @@ prompts/
 {
   "segment": { "op": "and", "conditions": [ … ] },
   "channels": ["sms", "email"],
+  "channel_mode": "all",
   "schedule": { "send_at": "2026-12-01T10:00:00+03:00" },
   "variants": [
     { "key": "A", "angle": "urgency", "weight": 70 },
@@ -83,7 +84,9 @@ prompts/
 }
 ```
 
-`schedule` is `null` to send now. Without A/B wording in the brief, `variants` has one entry with
+`channel_mode` is `all` (every channel on its own) or `first_available` (channels in order of
+preference, one message per customer on the first that reaches them; DECISIONS.md, 41). `schedule` is
+`null` to send now. Without A/B wording in the brief, `variants` has one entry with
 weight 100. The segment format is in [segment-rules.md](segment-rules.md).
 
 ## Content

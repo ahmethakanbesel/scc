@@ -32,7 +32,8 @@ func New(rdb *redis.Client, reg prometheus.Registerer) *Cache {
 	return c
 }
 
-func key(k string) string { return "scc:preview:" + k }
+// The version in the key changes with the cached shape, so an older entry is never read as the new one.
+func key(k string) string { return "scc:preview:v2:" + k }
 
 // Get returns a cached reach.
 func (c *Cache) Get(ctx context.Context, k string) (audience.Reach, bool) {

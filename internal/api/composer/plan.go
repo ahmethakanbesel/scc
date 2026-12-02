@@ -15,6 +15,7 @@ type Plan struct {
 	Name         string          `json:"name"`
 	Segment      json.RawMessage `json:"segment"`
 	Channels     []string        `json:"channels"`
+	ChannelMode  string          `json:"channel_mode,omitempty"` // ModeAll or ModeFirstAvailable; empty in plans saved before it existed means ModeAll
 	Schedule     *Schedule       `json:"schedule"`
 	Variants     []Variant       `json:"variants"`
 	Tone         string          `json:"tone"`
@@ -91,6 +92,21 @@ type RuleChecker interface {
 // Channels the product can send on.
 var Channels = []string{"sms", "email"}
 
+// Channel modes (DECISIONS.md, 41).
+const (
+	// ModeAll sends on every channel of the plan.
+	ModeAll = "all"
+	// ModeFirstAvailable reads the channels as an order of preference: each customer gets one message,
+	// on the first channel that can reach them.
+	ModeFirstAvailable = "first_available"
+)
+
+// FirstAvailable reports whether the plan sends each customer at most one message, on the first of its
+// channels that can reach them.
+func (p Plan) FirstAvailable() bool {
+	return p.ChannelMode == ModeFirstAvailable && len(p.Channels) > 1
+}
+
 const maxScheduleAhead = 90 * 24 * time.Hour
 
 func planSchema(cat Catalog, maxVariants int) map[string]any {
@@ -104,11 +120,12 @@ func planSchema(cat Catalog, maxVariants int) map[string]any {
 		"$defs":                defs,
 		"type":                 "object",
 		"additionalProperties": false,
-		"required":             []string{"name", "segment", "channels", "schedule", "variants", "tone", "campaign_vars", "assumptions", "unsupported"},
+		"required":             []string{"name", "segment", "channels", "channel_mode", "schedule", "variants", "tone", "campaign_vars", "assumptions", "unsupported"},
 		"properties": map[string]any{
-			"name":     str(80),
-			"segment":  map[string]any{"$ref": root},
-			"channels": map[string]any{"type": "array", "minItems": 1, "uniqueItems": true, "items": map[string]any{"enum": Channels}},
+			"name":         str(80),
+			"segment":      map[string]any{"$ref": root},
+			"channels":     map[string]any{"type": "array", "minItems": 1, "uniqueItems": true, "items": map[string]any{"enum": Channels}},
+			"channel_mode": map[string]any{"enum": []string{ModeAll, ModeFirstAvailable}},
 			"schedule": map[string]any{"oneOf": []any{
 				map[string]any{"type": "null"},
 				map[string]any{"type": "object", "additionalProperties": false, "required": []string{"send_at"},
@@ -203,6 +220,9 @@ func (c *Composer) CheckPlan(ctx context.Context, p Plan, allowedChannels []stri
 	if p.Unsupported == nil {
 		p.Unsupported = []string{}
 	}
+	if p.ChannelMode == "" {
+		p.ChannelMode = ModeAll
+	}
 	raw, err := json.Marshal(p)
 	if err != nil {
 		return Plan{}, nil, err
@@ -238,5 +258,8 @@ func (c *Composer) checkPlanValue(ctx context.Context, v any, allowedChannels []
 		p.Segment = normalized
 	}
 	problems = append(problems, checkBusiness(p, allowedChannels, c.cfg.MaxVariants, now)...)
+	if !p.FirstAvailable() {
+		p.ChannelMode = ModeAll // a fallback needs two channels; with one it is the same as all
+	}
 	return p, problems, nil
 }

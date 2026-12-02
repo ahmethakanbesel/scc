@@ -86,6 +86,10 @@ export type Reach = {
     total: number;
     sms: number;
     email: number;
+    /**
+     * Customers reachable on both SMS and email
+     */
+    both: number;
     by_language: {
         [key: string]: number;
     };
@@ -108,6 +112,10 @@ export type Plan = {
     name: string;
     segment: Rule;
     channels: Array<Channel>;
+    /**
+     * all sends on every channel; first_available reads channels as an order of preference and sends each customer one message on the first channel that can reach them (DECISIONS.md, 41). A plan without it means all.
+     */
+    channel_mode?: 'all' | 'first_available';
     schedule?: {
         send_at: string;
     } | null;

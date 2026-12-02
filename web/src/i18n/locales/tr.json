@@ -233,6 +233,10 @@
     "reach": "Erişim",
     "matching": "Eşleşen",
     "reach_note": "SMS ve e-posta sayıları, ilgili kanal için izni ve iletişim bilgisi bulunan müşterileri gösterir.",
+    "channels_fallback": "{first}, yoksa {second}",
+    "reach_fallback": "Yedek: {channel}",
+    "reach_unreachable": "Ulaşılamayan",
+    "reach_fallback_note": "Her müşteriye tek mesaj gider: ulaşılabiliyorsa {first}, ulaşılamıyorsa {second}. İki kanalla da ulaşılamayana bir şey gönderilmez.",
     "samples": "Örnek müşteriler",
     "reach_empty": "Bu segmentle eşleşen müşteri yok.",
     "content": "İçerik",
@@ -327,7 +331,8 @@
     "no_consent": "İzin yok",
     "missing_contact": "Kanal için iletişim bilgisi yok",
     "invalid_contact": "Geçersiz iletişim bilgisi",
-    "suppressed": "Abonelikten çıkmış"
+    "suppressed": "Abonelikten çıkmış",
+    "fallback_not_needed": "Önceki kanaldan ulaşıldı"
   },
   "breaker_mode": {
     "auto": "Otomatik",

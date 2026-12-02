@@ -73,7 +73,7 @@ sender's database for the live dashboard. Fan-out page and snapshot timings show
 |---|---|---|---|
 | `scc_messages_enqueued_total` | counter | channel | |
 | `scc_message_attempts_total` | counter | channel, result (`success`, `retryable`, `permanent`, `systemic`) | Which error classes we see |
-| `scc_messages_final_total` | counter | channel, status (`sent`, `failed`, `dead`, `skipped`, `cancelled`), reason (`no_consent`, `missing_contact`, `invalid_contact`, `suppressed`, or empty) | Final outcomes and why messages were skipped; `rate()` gives send speed |
+| `scc_messages_final_total` | counter | channel, status (`sent`, `failed`, `dead`, `skipped`, `cancelled`), reason (`no_consent`, `missing_contact`, `invalid_contact`, `suppressed`, `fallback_not_needed`, or empty) | Final outcomes and why messages were skipped; `rate()` gives send speed |
 | `scc_messages_deferred_total` | counter | channel, reason (`quiet_hours`, `rate_limit`, `retry_after`, `breaker_open`, `paused`) | Why messages wait |
 | `scc_provider_request_duration_seconds` | histogram | channel, code_class | |
 | `scc_ratelimit_wait_seconds` | histogram | channel | How hard the 100/s limit pushes back |

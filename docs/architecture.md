@@ -96,7 +96,7 @@ sequenceDiagram
     loop River job with backoff
         D->>S: GET /snapshots/{id}
     end
-    loop each page
+    loop each page (with a channel fallback, the same page of every channel, DECISIONS.md 41)
         D->>S: GET /snapshots/{id}/members?channel&after&limit
         S-->>D: customers with consent, contact, language, timezone, variables
         D->>D: one transaction: message rows (ON CONFLICT DO NOTHING) + tenant has work + cursor
@@ -175,7 +175,7 @@ stateDiagram-v2
     retrying --> sending
     sending --> failed: permanent for this recipient
     retrying --> dead: attempts or deadline used up
-    queued --> skipped: no consent, missing or invalid contact, suppressed
+    queued --> skipped: no consent, missing or invalid contact, suppressed, reached on an earlier channel
     queued --> cancelled
     sent --> delivered: callback
     sent --> undelivered: callback

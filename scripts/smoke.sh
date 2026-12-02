@@ -24,19 +24,41 @@ OFF=$(mktemp)
 echo '{"quiet_hours_start":null,"quiet_hours_end":null}' >"$OFF"
 quiet_hours "$OFF"
 rm -f "$OFF"
-ID=$(curl -sf -b "$J" -X POST "$B/t/$T/campaigns" -H 'Content-Type: application/json' \
-  -d '{"brief":"Son 30 günde sepetine ürün ekleyip alışveriş yapmayan İstanbul'"'"'daki kullanıcılara %30 indirim hatırlatması gönder. İki versiyon dene, yarı yarıya."}' | json 'd["id"]')
+# launch BRIEF: brief → plan → content → approve → launch; prints the campaign id.
+launch() {
+  local id v
+  id=$(curl -sf -b "$J" -X POST "$B/t/$T/campaigns" -H 'Content-Type: application/json' \
+    -d "$(python3 -c 'import json,sys; print(json.dumps({"brief": sys.argv[1]}))' "$1")" | json 'd["id"]')
+  curl -sf -N -b "$J" -X POST "$B/t/$T/campaigns/$id/content/generate" -H 'Content-Type: application/json' -d '{}' >/dev/null
+  v=$(curl -sf -b "$J" "$B/t/$T/campaigns/$id" | json 'd["version"] if d["status"] == "ready" else sys.exit("content not ready: " + d["status"])')
+  v=$(curl -sf -b "$J" -X POST "$B/t/$T/campaigns/$id/approve" -H 'Content-Type: application/json' -d "{\"version\":$v}" | json 'd["version"]')
+  curl -sf -b "$J" -X POST "$B/t/$T/campaigns/$id/launch" -H 'Content-Type: application/json' -d "{\"version\":$v}" >/dev/null
+  echo "$id"
+}
+# wait_sent ID: waits until the campaign has sent messages.
+wait_sent() {
+  local sent
+  for _ in $(seq 1 60); do
+    # 409 handing_over until the handover job has given the campaign to the sender (DECISIONS.md, 39).
+    sent=$(curl -sf -b "$J" "$B/t/$T/campaigns/$1/dispatch" | json 'sum(c["count"] for c in d["counts"] if c["status"] in ("sent","delivered","undelivered"))' 2>/dev/null || echo 0)
+    echo "sent: $sent"
+    [ "$sent" -gt 0 ] && return 0
+    sleep 2
+  done
+  echo "nothing was sent" >&2
+  return 1
+}
+
+ID=$(launch "Son 30 günde sepetine ürün ekleyip alışveriş yapmayan İstanbul'daki kullanıcılara %30 indirim hatırlatması gönder. İki versiyon dene, yarı yarıya.")
 echo "campaign $ID"
-curl -sf -N -b "$J" -X POST "$B/t/$T/campaigns/$ID/content/generate" -H 'Content-Type: application/json' -d '{}' >/dev/null
-V=$(curl -sf -b "$J" "$B/t/$T/campaigns/$ID" | json 'd["version"] if d["status"] == "ready" else sys.exit("content not ready: " + d["status"])')
-V=$(curl -sf -b "$J" -X POST "$B/t/$T/campaigns/$ID/approve" -H 'Content-Type: application/json' -d "{\"version\":$V}" | json 'd["version"]')
-curl -sf -b "$J" -X POST "$B/t/$T/campaigns/$ID/launch" -H 'Content-Type: application/json' -d "{\"version\":$V}" >/dev/null
-for i in $(seq 1 60); do
-  # 409 handing_over until the handover job has given the campaign to the sender (DECISIONS.md, 39).
-  SENT=$(curl -sf -b "$J" "$B/t/$T/campaigns/$ID/dispatch" | json 'sum(c["count"] for c in d["counts"] if c["status"] in ("sent","delivered","undelivered"))' 2>/dev/null || echo 0)
-  echo "sent: $SENT"
-  [ "$SENT" -gt 0 ] && exit 0
-  sleep 2
-done
-echo "nothing was sent" >&2
-exit 1
+wait_sent "$ID"
+
+# Channel fallback (DECISIONS.md, 41): SMS when it reaches the customer, otherwise email. Customers SMS
+# reached have their email skipped as not needed.
+ID=$(launch "Gold uyelere yeni sezon duyurusu. Telefon numarasi varsa SMS gonder yoksa eposta gonder her ikisi de yoksa hicbir sey yapma.")
+echo "fallback campaign $ID"
+curl -sf -b "$J" "$B/t/$T/campaigns/$ID" | json 'd["plan"]["channel_mode"] == "first_available" and d["plan"]["channels"] == ["sms", "email"] or sys.exit("plan is not an SMS → email fallback: " + json.dumps(d["plan"]["channels"]) + " " + str(d["plan"].get("channel_mode")))' >/dev/null
+wait_sent "$ID"
+NOT_NEEDED=$(curl -sf -b "$J" "$B/t/$T/campaigns/$ID/dispatch" | json 'sum(c["count"] for c in d["counts"] if c["channel"] == "email" and c.get("skip_reason") == "fallback_not_needed")')
+echo "email not needed: $NOT_NEEDED"
+[ "$NOT_NEEDED" -gt 0 ] || { echo "no customer was left out of email after SMS reached them" >&2; exit 1; }

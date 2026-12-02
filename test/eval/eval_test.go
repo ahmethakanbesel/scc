@@ -22,15 +22,17 @@ import (
 )
 
 type expect struct {
-	Fields      []string `json:"fields"`
-	Values      []string `json:"values"`
-	Channels    []string `json:"channels"`
-	Variants    int      `json:"variants"`
-	Weights     []int    `json:"weights"`
-	Discount    int      `json:"discount"`
-	Coupon      string   `json:"coupon"`
-	Scheduled   *bool    `json:"scheduled"`
-	Unsupported bool     `json:"unsupported"`
+	Fields   []string `json:"fields"`
+	Values   []string `json:"values"`
+	Channels []string `json:"channels"`
+	// ChannelMode, when set, must match; for first_available the channels must also be in this order.
+	ChannelMode string `json:"channel_mode"`
+	Variants    int    `json:"variants"`
+	Weights     []int  `json:"weights"`
+	Discount    int    `json:"discount"`
+	Coupon      string `json:"coupon"`
+	Scheduled   *bool  `json:"scheduled"`
+	Unsupported bool   `json:"unsupported"`
 	// Windowed lists totals that must be limited to a window ("within").
 	Windowed []string `json:"windowed"`
 }
@@ -97,6 +99,16 @@ func score(p composer.Plan, e expect) map[string]bool {
 		want := slices.Clone(e.Channels)
 		slices.Sort(want)
 		out["channels"] = slices.Equal(got, want)
+	}
+	if e.ChannelMode != "" {
+		mode := composer.ModeAll
+		if p.FirstAvailable() {
+			mode = composer.ModeFirstAvailable
+		}
+		out["channel_mode"] = mode == e.ChannelMode
+		if e.ChannelMode == composer.ModeFirstAvailable {
+			out["channel order"] = slices.Equal(p.Channels, e.Channels)
+		}
 	}
 	if e.Variants > 0 {
 		out["variants"] = len(p.Variants) == e.Variants

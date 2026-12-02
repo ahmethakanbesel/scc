@@ -18,7 +18,7 @@ func planRevisionReply(msg, scenario string, retry bool) string {
 	}
 	instr := tag(msg, "instruction")
 	in := fold(instr)
-	tr := contains(in, "ekle", "cikar", "haric", "olsun", "yap", "indirim", "varyant")
+	tr := contains(in, "ekle", "cikar", "haric", "olsun", "yap", "indirim", "varyant", "gitsin", "gonder", "yoksa", "olmayan")
 	var changes []string
 	seg, _ := plan["segment"].(map[string]any)
 	if seg == nil {
@@ -86,13 +86,21 @@ func planRevisionReply(msg, scenario string, retry bool) string {
 			changes = append(changes, pick(tr, "Yeni varyant eklendi; ağırlıklar güncellendi", "Variant added; weights updated"))
 		}
 	}
+	if plan["channel_mode"] == nil {
+		plan["channel_mode"] = "all"
+	}
 	switch {
 	case contains(in, "only email", "sadece e-posta", "sadece eposta", "just email"):
-		plan["channels"] = []any{"email"}
+		plan["channels"], plan["channel_mode"] = []any{"email"}, "all"
 		changes = append(changes, pick(tr, "Yalnızca e-posta", "Email only"))
 	case contains(in, "only sms", "sadece sms", "just sms"):
-		plan["channels"] = []any{"sms"}
+		plan["channels"], plan["channel_mode"] = []any{"sms"}, "all"
 		changes = append(changes, pick(tr, "Yalnızca SMS", "SMS only"))
+	case fallbackOrder(in) != nil:
+		allowed := strings.Split(strings.ReplaceAll(tag(msg, "allowed_channels"), " ", ""), ",")
+		channels, mode := allowedFallback(fallbackOrder(in), allowed)
+		plan["channels"], plan["channel_mode"] = channels, mode
+		changes = append(changes, fallbackAssumption(tr, channels))
 	}
 	if contains(in, "formal", "resmi") {
 		plan["tone"] = pick(tr, "resmi", "formal")

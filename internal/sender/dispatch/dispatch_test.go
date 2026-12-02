@@ -1,8 +1,11 @@
 package dispatch_test
 
 import (
+	"maps"
+	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/google/uuid"
 
@@ -78,5 +81,92 @@ func TestHTMLBodyEscapesCustomerValues(t *testing.T) {
 	}
 	if strings.Contains(r.HTML, "<img") || !strings.Contains(r.HTML, "<strong>&lt;img") {
 		t.Errorf("customer value became markup: %s", r.HTML)
+	}
+}
+
+func TestChoose(t *testing.T) {
+	tests := []struct {
+		name     string
+		mode     string
+		channels []string
+		reasons  []string
+		want     []string
+	}{
+		{name: "fallback, first channel reaches", mode: dispatch.ModeFirstAvailable, channels: []string{"sms", "email"},
+			reasons: []string{"", ""}, want: []string{"", dispatch.SkipFallbackNotNeeded}},
+		{name: "fallback, no phone", mode: dispatch.ModeFirstAvailable, channels: []string{"sms", "email"},
+			reasons: []string{"missing_contact", ""}, want: []string{"missing_contact", ""}},
+		{name: "fallback, no SMS consent", mode: dispatch.ModeFirstAvailable, channels: []string{"sms", "email"},
+			reasons: []string{"no_consent", ""}, want: []string{"no_consent", ""}},
+		{name: "fallback, invalid number", mode: dispatch.ModeFirstAvailable, channels: []string{"sms", "email"},
+			reasons: []string{"invalid_contact", ""}, want: []string{"invalid_contact", ""}},
+		{name: "fallback, nothing reaches", mode: dispatch.ModeFirstAvailable, channels: []string{"sms", "email"},
+			reasons: []string{"missing_contact", "no_consent"}, want: []string{"missing_contact", "no_consent"}},
+		{name: "fallback, only the first reaches", mode: dispatch.ModeFirstAvailable, channels: []string{"email", "sms"},
+			reasons: []string{"", "missing_contact"}, want: []string{"", dispatch.SkipFallbackNotNeeded}},
+		{name: "all sends on every channel that reaches", mode: dispatch.ModeAll, channels: []string{"sms", "email"},
+			reasons: []string{"", ""}, want: []string{"", ""}},
+		{name: "fallback with one channel is all", mode: dispatch.ModeFirstAvailable, channels: []string{"sms"},
+			reasons: []string{""}, want: []string{""}},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			d := dispatch.FromState(dispatch.State{Channels: tt.channels, ChannelMode: tt.mode})
+			if got := d.Choose(tt.reasons); !slices.Equal(got, tt.want) {
+				t.Errorf("Choose(%q) = %q, want %q", tt.reasons, got, tt.want)
+			}
+		})
+	}
+}
+
+func TestFanoutPages(t *testing.T) {
+	tests := []struct {
+		name         string
+		mode         string
+		done         []string
+		wantPending  []string
+		wantChannels []string // read by the job named "sms"
+	}{
+		{name: "all: a job per channel", mode: dispatch.ModeAll, wantPending: []string{"sms", "email"}, wantChannels: []string{"sms"}},
+		{name: "all: finished channels drop out", mode: dispatch.ModeAll, done: []string{"sms"}, wantPending: []string{"email"}, wantChannels: []string{"sms"}},
+		{name: "fallback: one job reads every channel", mode: dispatch.ModeFirstAvailable, wantPending: []string{"sms"}, wantChannels: []string{"sms", "email"}},
+		{name: "fallback: nothing left once read", mode: dispatch.ModeFirstAvailable, done: []string{"sms", "email"}, wantPending: nil, wantChannels: []string{"sms", "email"}},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			d := dispatch.FromState(dispatch.State{Channels: []string{"sms", "email"}, ChannelMode: tt.mode, FanoutDone: tt.done})
+			if got := d.PendingPages(); !slices.Equal(got, tt.wantPending) {
+				t.Errorf("PendingPages() = %q, want %q", got, tt.wantPending)
+			}
+			if got := d.PageChannels("sms"); !slices.Equal(got, tt.wantChannels) {
+				t.Errorf("PageChannels(sms) = %q, want %q", got, tt.wantChannels)
+			}
+		})
+	}
+}
+
+func TestFrozenExpectedAudience(t *testing.T) {
+	counts := map[string]int64{"sms": 125, "email": 420, "both": 120}
+	tests := []struct {
+		name     string
+		mode     string
+		channels []string
+		want     map[string]int64
+	}{
+		{name: "all counts every reachable member", mode: dispatch.ModeAll, channels: []string{"sms", "email"}, want: map[string]int64{"sms": 125, "email": 420}},
+		{name: "fallback leaves out those SMS reaches", mode: dispatch.ModeFirstAvailable, channels: []string{"sms", "email"}, want: map[string]int64{"sms": 125, "email": 300}},
+		{name: "fallback the other way round", mode: dispatch.ModeFirstAvailable, channels: []string{"email", "sms"}, want: map[string]int64{"email": 420, "sms": 5}},
+		{name: "one channel", mode: dispatch.ModeAll, channels: []string{"email"}, want: map[string]int64{"email": 420}},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			d := dispatch.FromState(dispatch.State{Status: dispatch.Freezing, Channels: tt.channels, ChannelMode: tt.mode})
+			if err := d.Frozen(counts, time.Now()); err != nil {
+				t.Fatal(err)
+			}
+			if !maps.Equal(d.Members, tt.want) {
+				t.Errorf("Members = %v, want %v", d.Members, tt.want)
+			}
+		})
 	}
 }

@@ -342,7 +342,7 @@ func (s *Server) PreviewSegment(ctx context.Context, req api.PreviewSegmentReque
 }
 
 func toReach(r segclient.Reach) api.Reach {
-	out := api.Reach{Total: r.Total, Sms: r.SMS, Email: r.Email, ByLanguage: r.ByLanguage, AsOf: r.AsOf, Samples: make([]api.Sample, 0, len(r.Samples))}
+	out := api.Reach{Total: r.Total, Sms: r.SMS, Email: r.Email, Both: r.Both, ByLanguage: r.ByLanguage, AsOf: r.AsOf, Samples: make([]api.Sample, 0, len(r.Samples))}
 	if out.ByLanguage == nil {
 		out.ByLanguage = map[string]int64{}
 	}

@@ -58,6 +58,10 @@ provider and shows delivery status live.
       schedule picker, variant list with weights.
 - [ ] `assumptions` (interpretations Claude made) and `unsupported` (parts of the brief it couldn't
       express) are shown to the marketer and never dropped silently.
+- [ ] Channels follow the brief: one named channel is used alone; a brief that names none (or several
+      without an order) uses every allowed channel and says so in `assumptions`; a fallback ("SMS if they
+      have a phone, otherwise email") sets `channel_mode: first_available`, so each customer gets one
+      message on the first channel that reaches them, and nothing when none does (DECISIONS.md, 41).
 - [ ] If the brief doesn't ask for A/B testing, the plan has one variant. If it asks for more variants
       than allowed, the UI warns and the marketer decides.
 - [ ] Times such as "tomorrow at 10" are resolved using the current time and time zone given to Claude.
@@ -78,7 +82,8 @@ provider and shows delivery status live.
       the SQL text.
 - [ ] Rule queries run as a read-only ClickHouse user with per-query time, row and memory limits.
 - [ ] The preview shows total reach, reach per channel (consent applied), the breakdown by language and a
-      few sample customers, with the time the count was taken.
+      few sample customers, with the time the count was taken. With a channel fallback it shows how many
+      the first channel reaches, how many the second reaches instead, and how many neither reaches.
 - [ ] A count of 0, or the whole customer base, shows a warning.
 - [ ] Previews are cached by rule hash for a short time and time out after `PREVIEW_TIMEOUT`.
 
@@ -182,7 +187,8 @@ provider and shows delivery status live.
 - [ ] A running send can be paused, resumed and cancelled.
 - [ ] No message is ever sent twice to the same customer on the same channel for the same campaign.
 - [ ] A message that is not sent on purpose is `skipped` with a reason: `no_consent`, `missing_contact`,
-      `invalid_contact` or `suppressed`.
+      `invalid_contact`, `suppressed`, or with a channel fallback `fallback_not_needed` (an earlier
+      channel reached the customer).
 
 ## F10. Tracking and live dashboard
 

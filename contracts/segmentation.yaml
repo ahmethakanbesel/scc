@@ -333,11 +333,12 @@ components:
 
     Preview:
       type: object
-      required: [total, sms_reach, email_reach, by_language, samples, as_of, cached]
+      required: [total, sms_reach, email_reach, both_reach, by_language, samples, as_of, cached]
       properties:
         total: { type: integer, format: int64 }
         sms_reach: { type: integer, format: int64, description: Matching customers with SMS consent and a phone number }
         email_reach: { type: integer, format: int64 }
+        both_reach: { type: integer, format: int64, description: Matching customers reachable on both SMS and email }
         by_language:
           type: object
           additionalProperties: { type: integer, format: int64 }
@@ -375,7 +376,7 @@ components:
         error: { type: string }
         members:
           type: object
-          description: Members per channel (with consent and a contact)
+          description: Members per channel (with consent and a contact), and "both" for members reachable on both
           additionalProperties: { type: integer, format: int64 }
         updated_at: { type: string, format: date-time }
 

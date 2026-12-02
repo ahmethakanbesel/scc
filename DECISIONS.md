@@ -45,6 +45,7 @@ Index:
 38. [Changes in plain language are proposals the marketer accepts](#38-changes-in-plain-language-are-proposals-the-marketer-accepts)
 39. [Launch hands over to the sender through an outbox](#39-launch-hands-over-to-the-sender-through-an-outbox)
 40. [City is free text, matched ignoring case and accents](#40-city-is-free-text-matched-ignoring-case-and-accents)
+41. [Channel fallback: one message per customer on the first channel that can reach them](#41-channel-fallback-one-message-per-customer-on-the-first-channel-that-can-reach-them)
 
 ---
 
@@ -895,3 +896,38 @@ every prompt and schema, and still not the tenant's spellings). The tenant's dis
   on `customers` is the next step.
 - Equal rules with different city spellings hash differently, so they don't share a preview cache
   entry; the counts are the same.
+
+## 41. Channel fallback: one message per customer on the first channel that can reach them
+
+**Decision.** A plan has a `channel_mode`. `all` (the default, and what a plan without the field means)
+sends on every channel in `channels`, each on its own. `first_available` reads `channels` as an order of
+preference: each customer gets one message, on the first channel where they have consent and a valid
+contact. The other channels get a `skipped` row: channels before the chosen one with their own reason
+(`no_consent`, `missing_contact`, `invalid_contact`), channels after it with `fallback_not_needed`. A
+customer no channel can reach gets a skipped row on every channel and nothing is sent. The channel is
+chosen once, at fan-out, from the same member data that decides skips today; the sender reads each
+page once per channel (the page's customers come from the snapshot bitmap, so they are the same) and
+picks per customer. Plan extraction (v3) uses `first_available` only when the brief describes a
+fallback ("telefon numarası varsa SMS, yoksa e-posta"); a brief that names one channel gets that
+channel, and a brief that names none gets every allowed channel with an assumption saying so. With
+fewer than two channels the mode is stored as `all`.
+
+**Why.** "SMS if they have a phone, otherwise email, otherwise nothing" is a common CRM request. With
+independent channels, a customer with both contacts got both messages; the plan had no way to say
+otherwise, and there is no segment field for "has a phone" that would let two campaigns split the
+audience.
+
+**Alternatives.** Choosing the channel at delivery time, falling back when the provider rejects an SMS
+(the message would move between channels after it exists, which the `(campaign, customer, channel)`
+key and retries assume never happens; a fallback on delivery failure would need its own design). A
+`has_phone` / `has_email` segment field and two campaigns (two approvals and two dashboards for one
+intent, and the AI would have to split the brief). A segmentation endpoint returning every channel's
+contact per member (cleaner, but a contract change for what two reads of the same page already give).
+
+**Consequences.**
+- The choice uses fan-out time data: if consent is withdrawn before the message is sent, the consent
+  recheck skips it and the customer gets nothing. A provider rejection does not fall back either.
+- The chosen channel follows its own quiet hours; a waiting SMS doesn't switch to email.
+- Reach and snapshots also count customers reachable on both channels (`both`), so the preview can show
+  "SMS 125 · email instead 300 · unreachable 853" and the live page the expected audience per channel.
+- In `first_available`, fan-out runs one page job for all channels instead of one per channel.

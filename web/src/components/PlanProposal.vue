@@ -2,6 +2,7 @@
 import { computed } from 'vue'
 import { useI18n } from 'vue-i18n'
 import type { Plan, Reach } from '../api/client'
+import { channelsText } from '../plan'
 import RuleView from './RuleView.vue'
 
 const props = defineProps<{ before: Plan; after: Plan; changes: string[]; reachBefore: Reach | null; reachAfter: Reach | null; busy: boolean }>()
@@ -17,7 +18,7 @@ const rows = computed(() => {
   const a = props.before
   const b = props.after
   const all = [
-    { key: 'channels', before: a.channels.map((c) => t(`channel.${c}`)).join(', '), after: b.channels.map((c) => t(`channel.${c}`)).join(', '), changed: !same(a.channels, b.channels) },
+    { key: 'channels', before: channelsText(a, t), after: channelsText(b, t), changed: !same(a.channels, b.channels) || (a.channel_mode ?? 'all') !== (b.channel_mode ?? 'all') },
     { key: 'when', before: a.schedule ? d(new Date(a.schedule.send_at), 'short') : t('campaign.on_approval'), after: b.schedule ? d(new Date(b.schedule.send_at), 'short') : t('campaign.on_approval'), changed: !same(a.schedule, b.schedule) },
     { key: 'tone', before: a.tone, after: b.tone, changed: a.tone !== b.tone },
     { key: 'discount', before: percent(a.campaign_vars.discount), after: percent(b.campaign_vars.discount), changed: a.campaign_vars.discount !== b.campaign_vars.discount },

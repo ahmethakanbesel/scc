@@ -10,6 +10,7 @@ import ProblemList from '../components/ProblemList.vue'
 import RevisionBox from '../components/RevisionBox.vue'
 import RuleView from '../components/RuleView.vue'
 import StatusBadge from '../components/StatusBadge.vue'
+import { channelsText, fallbackReach } from '../plan'
 import { can } from '../session'
 
 const { t, n, d } = useI18n()
@@ -21,6 +22,7 @@ const toast = useToast()
 
 const campaign = ref<Campaign | null>(null)
 const reach = ref<Reach | null>(null)
+const fallback = computed(() => (campaign.value?.plan && reach.value ? fallbackReach(campaign.value.plan, reach.value) : null))
 const error = ref('')
 const generating = ref(false)
 const streams = reactive<Record<string, string>>({})
@@ -276,7 +278,7 @@ onMounted(load)
               <UButton v-if="writable && !editingRule" size="xs" variant="ghost" icon="i-lucide-pencil" :label="t('campaign.edit_segment')" @click="editRule" />
             </div>
             <div class="space-y-2">
-              <div class="kv"><span class="text-muted">{{ t('campaign.channels') }}</span><span class="kv-leader" /><span>{{ campaign.plan.channels.map((c) => t(`channel.${c}`)).join(', ') }}</span></div>
+              <div class="kv"><span class="text-muted">{{ t('campaign.channels') }}</span><span class="kv-leader" /><span>{{ channelsText(campaign.plan, t) }}</span></div>
               <div class="kv"><span class="text-muted">{{ t('campaign.languages') }}</span><span class="kv-leader" /><span>{{ campaign.languages.map((l) => l.toUpperCase()).join(', ') }}</span></div>
               <div class="kv"><span class="text-muted">{{ t('campaign.when') }}</span><span class="kv-leader" /><span>{{ campaign.plan.schedule ? d(new Date(campaign.plan.schedule.send_at), 'short') : t('campaign.on_approval') }}</span></div>
               <div class="kv"><span class="text-muted">{{ t('campaign.tone') }}</span><span class="kv-leader" /><span>{{ campaign.plan.tone }}</span></div>
@@ -310,14 +312,20 @@ onMounted(load)
 
           <section class="rounded border border-default bg-default">
             <h2 class="panel-title px-5 pt-5">{{ t('campaign.reach') }}</h2>
-            <div v-if="reach" class="mt-2 grid grid-cols-3 divide-x divide-default border-y border-default">
+            <div v-if="reach && fallback" class="mt-2 grid grid-cols-2 divide-default border-y border-default sm:grid-cols-4 sm:divide-x">
+              <div class="px-4 py-3"><div class="text-[12px] text-muted">{{ t('campaign.matching') }}</div><div class="num text-2xl font-semibold">{{ n(reach.total, 'integer') }}</div></div>
+              <div class="px-4 py-3"><div class="text-[12px] text-muted">{{ t(`channel.${fallback.first}`) }}</div><div class="num text-2xl font-semibold">{{ n(fallback.onFirst, 'integer') }}</div></div>
+              <div class="px-4 py-3"><div class="text-[12px] text-muted">{{ t('campaign.reach_fallback', { channel: t(`channel.${fallback.second}`) }) }}</div><div class="num text-2xl font-semibold">{{ n(fallback.onSecond, 'integer') }}</div></div>
+              <div class="px-4 py-3"><div class="text-[12px] text-muted">{{ t('campaign.reach_unreachable') }}</div><div class="num text-2xl font-semibold">{{ n(fallback.none, 'integer') }}</div></div>
+            </div>
+            <div v-else-if="reach" class="mt-2 grid grid-cols-3 divide-x divide-default border-y border-default">
               <div class="px-4 py-3"><div class="text-[12px] text-muted">{{ t('campaign.matching') }}</div><div class="num text-2xl font-semibold">{{ n(reach.total, 'integer') }}</div></div>
               <div class="px-4 py-3"><div class="text-[12px] text-muted">{{ t('channel.sms') }}</div><div class="num text-2xl font-semibold">{{ n(reach.sms, 'integer') }}</div></div>
               <div class="px-4 py-3"><div class="text-[12px] text-muted">{{ t('channel.email') }}</div><div class="num text-2xl font-semibold">{{ n(reach.email, 'integer') }}</div></div>
             </div>
             <USkeleton v-else class="mx-5 my-3 h-16" />
             <div v-if="reach" class="space-y-2 p-5">
-              <p class="text-[12px] text-muted">{{ t('campaign.reach_note') }}</p>
+              <p class="text-[12px] text-muted">{{ fallback ? t('campaign.reach_fallback_note', { first: t(`channel.${fallback.first}`), second: t(`channel.${fallback.second}`) }) : t('campaign.reach_note') }}</p>
               <div v-for="(count, lang) in reach.by_language" :key="lang" class="kv"><span class="text-muted">{{ String(lang).toUpperCase() }}</span><span class="kv-leader" /><span class="num">{{ n(count, 'integer') }}</span></div>
               <h3 class="panel-title mb-1 mt-4">{{ t('campaign.samples') }}</h3>
               <ul class="text-[13px]"><li v-for="s in reach.samples.slice(0, 6)" :key="s.customer_id">{{ s.first_name }} · {{ s.city }} · {{ s.language.toUpperCase() }}</li></ul>

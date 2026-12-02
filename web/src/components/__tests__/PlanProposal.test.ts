@@ -34,6 +34,12 @@ describe('PlanProposal', () => {
       effect: 'new variants or channels still need writing',
       rows: ['Variants'],
     },
+    {
+      name: 'switching to a channel fallback shows as a channel change',
+      after: { ...base, channels: ['sms', 'email'], channel_mode: 'first_available' },
+      effect: 'new variants or channels still need writing',
+      rows: ['Channels'],
+    },
   ]
   for (const tt of tests) {
     it(tt.name, () => {

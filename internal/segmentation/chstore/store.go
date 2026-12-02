@@ -110,19 +110,23 @@ func ruleParams(t tenant.ID, c compiled, asOf time.Time) clickhouse.Parameters {
 	return p
 }
 
+// reachableCounts counts members reachable on SMS, on email, and on both (DECISIONS.md, 41).
+const reachableCounts = `countIf(sms_consent AND phone != ''), countIf(email_consent AND email != ''),
+		countIf(sms_consent AND phone != '' AND email_consent AND email != '')`
+
 // Reach counts a rule's audience.
 func (s *Store) Reach(ctx context.Context, t tenant.ID, r rule.Rule, asOf time.Time, samples int) (audience.Reach, error) {
 	c := compile(r)
 	qctx := s.readCtx(ctx, ruleParams(t, c, asOf))
 	var reach audience.Reach
-	var total, sms, email uint64
+	var total, sms, email, both uint64
 	err := s.reader.QueryRow(qctx, `
-		SELECT count(), countIf(sms_consent AND phone != ''), countIf(email_consent AND email != '')
-		FROM `+view+` WHERE `+c.where).Scan(&total, &sms, &email)
+		SELECT count(), `+reachableCounts+`
+		FROM `+view+` WHERE `+c.where).Scan(&total, &sms, &email, &both)
 	if err != nil {
 		return reach, fmt.Errorf("reach: %w", err)
 	}
-	reach.Total, reach.SMS, reach.Email = int64(total), int64(sms), int64(email) //nolint:gosec // counts fit in int64
+	reach.Total, reach.SMS, reach.Email, reach.Both = int64(total), int64(sms), int64(email), int64(both) //nolint:gosec // counts fit in int64
 
 	rows, err := s.reader.Query(qctx, `SELECT language, count() FROM `+view+` WHERE `+c.where+` GROUP BY language ORDER BY language`)
 	if err != nil {
@@ -162,12 +166,12 @@ func (s *Store) Get(ctx context.Context, t tenant.ID, id uuid.UUID) (*snapshot.S
 	qctx := clickhouse.Context(ctx, clickhouse.WithParameters(clickhouse.Parameters{"tenant": t.String(), "id": id.String()}))
 	var st snapshot.State
 	var status string
-	var sms, email uint64
+	var sms, email, both uint64
 	err := s.writer.QueryRow(qctx, `
-		SELECT snapshot_id, rule, as_of, status, error, members_sms, members_email, updated_at
+		SELECT snapshot_id, rule, as_of, status, error, members_sms, members_email, members_both, updated_at
 		FROM snapshot_status FINAL
 		WHERE tenant_id = {tenant:UUID} AND snapshot_id = {id:UUID}`).
-		Scan(&st.ID, &st.Rule, &st.AsOf, &status, &st.Error, &sms, &email, &st.UpdatedAt)
+		Scan(&st.ID, &st.Rule, &st.AsOf, &status, &st.Error, &sms, &email, &both, &st.UpdatedAt)
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil, snapshot.ErrNotFound
 	}
@@ -176,7 +180,7 @@ func (s *Store) Get(ctx context.Context, t tenant.ID, id uuid.UUID) (*snapshot.S
 	}
 	st.Status = snapshot.Status(status)
 	st.RuleHash = hashOf(st.Rule)
-	st.Members = map[string]int64{"sms": int64(sms), "email": int64(email)} //nolint:gosec // counts fit in int64
+	st.Members = map[string]int64{"sms": int64(sms), "email": int64(email), "both": int64(both)} //nolint:gosec // counts fit in int64
 	return snapshot.FromState(st), nil
 }
 
@@ -184,12 +188,12 @@ func (s *Store) Get(ctx context.Context, t tenant.ID, id uuid.UUID) (*snapshot.S
 func (s *Store) Save(ctx context.Context, t tenant.ID, snap *snapshot.Snapshot) error {
 	st := snap.State()
 	b, err := s.writer.PrepareBatch(ctx, `INSERT INTO snapshot_status
-		(tenant_id, snapshot_id, rule, as_of, status, error, members_sms, members_email, updated_at)`)
+		(tenant_id, snapshot_id, rule, as_of, status, error, members_sms, members_email, members_both, updated_at)`)
 	if err != nil {
 		return err
 	}
 	err = b.Append(t.UUID(), st.ID, st.Rule, st.AsOf, string(st.Status), st.Error,
-		uint64(max(st.Members["sms"], 0)), uint64(max(st.Members["email"], 0)), st.UpdatedAt) //nolint:gosec // clamped above
+		uint64(max(st.Members["sms"], 0)), uint64(max(st.Members["email"], 0)), uint64(max(st.Members["both"], 0)), st.UpdatedAt) //nolint:gosec // clamped above
 	if err != nil {
 		return errors.Join(err, b.Abort())
 	}
@@ -212,13 +216,13 @@ func (s *Store) Build(ctx context.Context, t tenant.ID, id uuid.UUID, r rule.Rul
 		FROM `+view+` WHERE `+c.where); err != nil {
 		return nil, fmt.Errorf("freeze snapshot: %w", err)
 	}
-	var sms, email uint64
+	var sms, email, both uint64
 	if err := s.writer.QueryRow(qctx, `
-		SELECT countIf(sms_consent AND phone != ''), countIf(email_consent AND email != '')
-		FROM `+view+` WHERE `+c.where).Scan(&sms, &email); err != nil {
+		SELECT `+reachableCounts+`
+		FROM `+view+` WHERE `+c.where).Scan(&sms, &email, &both); err != nil {
 		return nil, fmt.Errorf("count snapshot: %w", err)
 	}
-	return map[string]int64{"sms": int64(sms), "email": int64(email)}, nil //nolint:gosec // counts fit in int64
+	return map[string]int64{"sms": int64(sms), "email": int64(email), "both": int64(both)}, nil //nolint:gosec // counts fit in int64
 }
 
 // Members returns members with a customer id above after. Customers deleted since the snapshot are
